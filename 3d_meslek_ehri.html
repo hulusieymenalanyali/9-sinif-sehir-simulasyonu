@@ -1,0 +1,3011 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Meslek Şehri - Etkileşimli Kariyer Simülasyonu</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: #87ceeb;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: default;
+    }
+    canvas.hide-cursor { cursor: none; }
+    .glass {
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+    }
+    .glass-dark {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    @keyframes floatY {
+      0%, 100% { transform: translate(-50%, 0px); }
+      50% { transform: translate(-50%, -6px); }
+    }
+    .float-prompt {
+      animation: floatY 1.8s ease-in-out infinite;
+    }
+    .btn-choice {
+      transition: all 0.18s ease;
+    }
+    .btn-choice:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.18);
+    }
+    .btn-choice:active:not(:disabled) {
+      transform: translateY(0);
+    }
+    .modal-scroll::-webkit-scrollbar { width: 6px; }
+    .modal-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden text-slate-800">
+
+  <!-- 3D Sahne -->
+  <div id="canvas-container" class="w-full h-full"></div>
+
+  <!-- Sol Üst: Görev Takipçisi -->
+  <div class="fixed top-4 left-4 z-20 glass rounded-2xl shadow-xl p-4 w-64 max-w-[calc(100vw-2rem)]">
+    <div class="flex items-center justify-between mb-2.5">
+      <div>
+        <h1 class="text-sm font-extrabold tracking-tight text-slate-900">🏙️ 3D Meslek Şehri</h1>
+        <p class="text-[11px] font-medium text-slate-500">Genişletilmiş şehir • 8 meslek</p>
+      </div>
+      <span id="progress-badge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white shadow-sm">0/8</span>
+    </div>
+    <div id="tracker-list" class="space-y-1.5 text-xs max-h-56 overflow-y-auto modal-scroll pr-1">
+      <!-- JS ile doldurulacak -->
+    </div>
+  </div>
+
+  <!-- Sağ Üst: Mini Pusula / Harita -->
+  <div id="minimap-panel" class="fixed top-4 right-4 z-20 hidden sm:flex flex-col items-center glass rounded-2xl shadow-xl p-3 transition-opacity">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Şehir Krokisi</div>
+    <div id="minimap" class="relative w-36 h-36 rounded-xl bg-emerald-100/90 border border-emerald-200 overflow-hidden">
+      <!-- Çevre yolu -->
+      <div class="absolute rounded-sm border-[6px] border-slate-400/75 pointer-events-none" style="inset: 20.5%;"></div>
+      <!-- Ana Yollar -->
+      <div class="absolute left-1/2 top-0 -translate-x-1/2 w-2.5 h-full bg-slate-400/85"></div>
+      <div class="absolute top-1/2 left-0 -translate-y-1/2 h-2.5 w-full bg-slate-400/85"></div>
+      <!-- Fıskiye -->
+      <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-sky-400 border border-white"></div>
+      <!-- Binalar JS ile doldurulacak -->
+      <div id="mm-buildings"></div>
+      <!-- Oyuncu noktası -->
+      <div id="mm-player" class="absolute w-2.5 h-2.5 rounded-full bg-slate-900 border-2 border-white shadow transition-none z-10" style="left: 50%; top: 50%; transform: translate(-50%, -50%);"></div>
+    </div>
+    <div class="mt-1.5 text-[10px] font-semibold text-slate-500">K • G • D • B aktif</div>
+  </div>
+
+  <!-- Bina İçinden Çıkış Butonu -->
+  <button id="exit-building-btn" type="button" class="hidden fixed top-4 right-4 sm:top-52 z-30 glass-dark text-white px-4 py-2 rounded-xl text-xs font-bold shadow-xl hover:bg-slate-800 transition cursor-pointer flex items-center gap-1.5">
+    <span>↩</span>
+    <span>Dışarı Çık</span>
+  </button>
+
+  <!-- Kapı Önü / NPC Etkileşim Uyarısı (Tıklanabilir / Mobil uyumlu) -->
+  <button id="interact-prompt" type="button" class="hidden fixed bottom-20 left-1/2 z-20 float-prompt cursor-pointer pointer-events-auto text-left">
+    <div class="glass-dark text-white px-5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-3 hover:bg-slate-900/90 transition">
+      <span class="w-8 h-8 rounded-xl bg-amber-400 text-slate-900 font-extrabold text-sm flex items-center justify-center shadow">E</span>
+      <div class="leading-tight">
+        <div id="prompt-title" class="text-sm font-bold">Polis Merkezi</div>
+        <div id="prompt-subtitle" class="text-[11px] text-slate-300">Tıkla veya E'ye Bas — İçeri Gir</div>
+      </div>
+    </div>
+  </button>
+
+  <!-- Çarpışma / Kalkma Uyarısı -->
+  <div id="knockdown-toast" class="hidden fixed top-5 left-1/2 -translate-x-1/2 z-30 glass-dark text-amber-300 px-4 py-2 rounded-full text-xs font-bold shadow-xl pointer-events-none whitespace-nowrap">
+    💥 Arabaya çarptın! Yavaşça kalkıyorsun...
+  </div>
+
+  <!-- Alt Orta: Kontrol İpucu -->
+  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-10 glass-dark text-white/90 px-4 py-2 rounded-full text-[11px] sm:text-xs font-medium shadow-lg whitespace-nowrap flex items-center gap-2">
+    <span><span class="font-bold text-amber-300">WASD</span> Yürü</span>
+    <span class="text-white/30">|</span>
+    <span><span class="font-bold text-amber-300">Fare</span> Kamera</span>
+    <span class="text-white/30">|</span>
+    <span><span class="font-bold text-amber-300">E</span> Gir / Konuş / Çık</span>
+  </div>
+
+  <!-- Mobil Dokunmatik Kontroller (WASD + E Gir) -->
+  <div class="fixed bottom-16 right-4 z-20 sm:hidden flex items-end gap-2">
+    <button id="touch-enter" type="button" class="hidden px-3.5 h-12 rounded-xl bg-amber-400 text-slate-900 font-extrabold text-xs shadow-lg active:bg-amber-300">
+      E • Gir
+    </button>
+    <div class="flex flex-col items-center gap-1.5">
+      <button data-key="KeyW" type="button" class="touch-btn w-12 h-12 rounded-xl glass font-bold text-slate-800 shadow-lg active:bg-slate-200">W</button>
+      <div class="flex gap-1.5">
+        <button data-key="KeyA" type="button" class="touch-btn w-12 h-12 rounded-xl glass font-bold text-slate-800 shadow-lg active:bg-slate-200">A</button>
+        <button data-key="KeyS" type="button" class="touch-btn w-12 h-12 rounded-xl glass font-bold text-slate-800 shadow-lg active:bg-slate-200">S</button>
+        <button data-key="KeyD" type="button" class="touch-btn w-12 h-12 rounded-xl glass font-bold text-slate-800 shadow-lg active:bg-slate-200">D</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bina İçi Soru-Cevap Paneli (Modal) -->
+  <div id="mission-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+      <div id="modal-header" class="p-5 text-white flex items-center justify-between bg-blue-600">
+        <div class="flex items-center gap-3">
+          <div id="modal-icon" class="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-2xl shadow-inner">👮</div>
+          <div>
+            <h2 id="modal-title" class="text-lg font-extrabold leading-tight">Polis Merkezi</h2>
+            <p id="modal-subtitle" class="text-xs text-white/85 font-medium">Soru-Cevap ile Meslek Hakkında Bilgi Topla</p>
+          </div>
+        </div>
+        <button id="modal-close" type="button" class="w-9 h-9 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center text-white font-bold transition" title="Kapat (ESC)">✕</button>
+      </div>
+      <div id="modal-body" class="p-5 overflow-y-auto modal-scroll space-y-4 text-slate-700"></div>
+      <div id="modal-footer" class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <span class="text-[11px] font-medium text-slate-500">💬 Tüm soruları sorarak meslek hakkında bilgi topla.</span>
+        <button id="modal-action-btn" type="button" class="hidden px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow transition whitespace-nowrap">Devam Et</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8/8 Kutlama Paneli -->
+  <div id="celebration-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 text-center space-y-4 border border-slate-100">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white text-3xl flex items-center justify-center shadow-lg">🏆</div>
+      <div>
+        <h2 class="text-2xl font-extrabold text-slate-900">Tebrikler! Şehir Uzmanı Oldun</h2>
+        <p class="text-sm text-slate-500 mt-1">Şehrin dört bir yanındaki 8 mesleğin görevlerini de tamamladın.</p>
+      </div>
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left text-xs leading-relaxed text-slate-700 space-y-2">
+        <p class="font-bold text-slate-900">🔗 Gerçek Hayatta Şehir Meslekleri Nasıl Birlikte Çalışır?</p>
+        <p>Güvenli, sağlıklı ve yaşanabilir bir şehir tüm mesleklerin ekip çalışmasına dayanır:</p>
+        <ul class="space-y-1 pl-4 list-disc">
+          <li><b>Mimarlık, İtfaiye, Polis ve Hastane</b> afet ve kriz anında can güvenliğini korur.</li>
+          <li><b>Teknoloji Merkezi</b> erken uyarı sistemleri ve güvenli ağ altyapısı kurar.</li>
+          <li><b>Bilim Akademisi</b> yeni nesilleri ve bilinçli vatandaşları yetiştirir.</li>
+          <li><b>Veteriner Kliniği</b> ve <b>Gastronomi Atölyesi</b> sağlıklı şehir yaşamını sürdürür.</li>
+        </ul>
+      </div>
+      <div class="flex items-center justify-center gap-3 pt-2">
+        <button id="celeb-keep" type="button" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow transition">Şehirde Gezmeye Devam Et</button>
+        <button id="celeb-reset" type="button" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold transition">Görevleri Sıfırla</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. MESLEK & GÖREV VERİLERİ (İç Çekirdek + 4 Genişletilmiş Dış Bölge)
+    // =========================================================================
+    const PROFESSIONS = [
+      {
+        id: 'police',
+        name: 'Polis Merkezi',
+        short: 'Polislik',
+        icon: '👮',
+        color: '#2563eb',
+        headerBg: 'bg-blue-600',
+        missionTitle: 'Olay Yeri Güvenliği & Delil Eşleştirme',
+        pos: { x: -16, z: -16 },
+        doorPos: { x: -16, z: -10.2 },
+        facing: 'south',
+        boxSize: { w: 9, d: 8 },
+        npcName: 'Komiser Selim',
+        intro: 'Gece bir iş yerinde alarm çaldı ve giriş camı kırık bulundu. Olay yerine ilk ulaşan ekip biziz.',
+        steps: [
+          {
+            question: 'Adım 1/2: Olay yerine ilk ulaştığında ne yapmalısın?',
+            options: [
+              {
+                text: 'Hemen içeri girip kırık camları ve eşyaları inceleyerek dokunurum.',
+                best: false,
+                feedback: 'Gerçek hayatta bu çok risklidir! Korunmasız giriş parmak izlerini silebilir, ayakkabı izlerini bozabilir ve delil bütünlüğünü zedeler.'
+              },
+              {
+                text: 'Güvenlik şeridi çekip alanı kapatır, yetkisiz girişleri önlerim.',
+                best: true,
+                feedback: 'Harika! Olay yeri güvenliğini sağlamak, delillerin bozulmadan Olay Yeri İnceleme ekibine ulaşması için ilk ve en kritik adımdır.'
+              },
+              {
+                text: 'Esnafı ve meraklı vatandaşları içeri alıp kimden şüphelendiklerini sorarım.',
+                best: false,
+                feedback: 'İyi niyetli görünse de kalabalık, delillerin üzerine basılmasına ve tanıkların birbirinden etkilenmesine yol açar.'
+              }
+            ]
+          },
+          {
+            question: 'Adım 2/2: Hangi delil-analiz eşleştirmesi doğrudur?',
+            options: [
+              {
+                text: 'Parmak izi → Kişi tespiti | Kamera kaydı → Zaman çizelgesi | Tanık ifadesi → Olay akışı',
+                best: true,
+                feedback: 'Tam isabet! Fiziksel izler, dijital görüntüler ve sözlü beyanlar birlikte değerlendirildiğinde olayın gerçeği ortaya çıkar.'
+              },
+              {
+                text: 'Sadece tanık ifadesi yeterlidir, kamera ve parmak izine gerek yoktur.',
+                best: false,
+                feedback: 'İnsan hafızası heyecan anında yanılabilir. Hukukta ve polislikte maddi deliller ifadeyi doğrulamak için şarttır.'
+              }
+            ]
+          }
+        ],
+        summary: 'Polislik yalnızca suçlu yakalamak değil; kanıtları korumak, soğukkanlılıkla analiz yapmak ve adalete doğru bilgi ulaştırmaktır.'
+      },
+      {
+        id: 'hospital',
+        name: 'Hastane',
+        short: 'Doktorluk',
+        icon: '🩺',
+        color: '#e11d48',
+        headerBg: 'bg-rose-600',
+        missionTitle: 'Acil Triyaj Simülasyonu',
+        pos: { x: 16, z: -16 },
+        doorPos: { x: 16, z: -10.2 },
+        facing: 'south',
+        boxSize: { w: 10, d: 8 },
+        npcName: 'Dr. Elif',
+        intro: 'Acil servise aynı anda 3 hasta geldi. Triyaj sistemiyle önce kimin müdahale alacağına karar vermeliyiz: Kırmızı (Acil), Sarı (Orta), Yeşil (Hafif).',
+        steps: [
+          {
+            question: 'Hasta 1: Göğüs ağrısı ve nefes darlığı şikayeti var. Hangi alan?',
+            options: [
+              {
+                text: '🔴 Kırmızı Alan (Hayati risk — hemen müdahale)',
+                best: true,
+                feedback: 'Doğru karar! Göğüs ağrısı ve nefes darlığı kalp krizi veya ciddi solunum sorunu belirtisi olabilir; saniyeler bile önemlidir.'
+              },
+              {
+                text: '🟡 Sarı Alan (Bekleyebilir)',
+                best: false,
+                feedback: 'Riskli bir seçim. Sarı alan hayati tehlikesi henüz olmayan ama gözlem gereken hastalar içindir. Solunum/kalp belirtileri kırmızıdır.'
+              },
+              {
+                text: '🟢 Yeşil Alan (Hafif durum)',
+                best: false,
+                feedback: 'Yeşil alan basit burkulma veya hafif nezle gibi durumlar içindir. Bu hastayı bekletmek hayati tehlike doğurur.'
+              }
+            ]
+          },
+          {
+            question: 'Hasta 2: Hafif ayak bileği burkulması var, yürüyebiliyor. Hangi alan?',
+            options: [
+              {
+                text: '🔴 Kırmızı Alan',
+                best: false,
+                feedback: 'Kırmızı alanı gereksiz meşgul edersek gerçekten hayati riski olan hastalar zaman kaybeder.'
+              },
+              {
+                text: '🟢 Yeşil Alan (Ayaktan hafif müdahale)',
+                best: true,
+                feedback: 'Süper! Triyajın amacı sadece hastaya bakmak değil, doğru hastaya doğru öncelikle kaynak ayırmaktır.'
+              }
+            ]
+          }
+        ],
+        summary: 'Tıpta ve acil serviste triyaj, "ilk gelen" değil "en acil olan" ilkesiyle hayat kurtarır.'
+      },
+      {
+        id: 'fire',
+        name: 'İtfaiye İstasyonu',
+        short: 'İtfaiyecilik',
+        icon: '🚒',
+        color: '#dc2626',
+        headerBg: 'bg-red-600',
+        missionTitle: 'Yangın Türüne Göre Müdahale',
+        pos: { x: -16, z: 16 },
+        doorPos: { x: -16, z: 10.2 },
+        facing: 'north',
+        boxSize: { w: 10, d: 8 },
+        npcName: 'İtfaiye Amiri Kemal',
+        intro: 'Her yangın aynı değildir! Yanlış söndürücü kullanmak yangını büyütebilir veya müdahale edene zarar verebilir.',
+        steps: [
+          {
+            question: 'Vaka 1: Bir dükkanda elektrik panosu alev aldı. Ne kullanırsın?',
+            options: [
+              {
+                text: '💧 Su hortumu ile soğutma',
+                best: false,
+                feedback: 'Çok tehlikeli! Su elektriği iletir; elektrik çarpmasına ve kısa devrenin büyümesine neden olur.'
+              },
+              {
+                text: '🧯 Kuru Kimyevi Toz / CO2 söndürücü (önce elektriği keserek)',
+                best: true,
+                feedback: 'Harika! CO2 ve kuru kimyevi toz elektriği iletmez, alevin oksijenle temasını keserek güvenli söndürme sağlar.'
+              }
+            ]
+          },
+          {
+            question: 'Vaka 2: Mutfakta kızgın yağ tavası alev aldı. Doğru ilk müdahale?',
+            options: [
+              {
+                text: 'Üzerine bir bardak su dökmek',
+                best: false,
+                feedback: 'Kesinlikle hayır! Su kızgın yağın altına inip hızla buharlaşır ve yanan yağı etrafa patlatarak sıçratır.'
+              },
+              {
+                text: 'Ocağı kapatıp tavanın üzerini metal kapak veya yangın battaniyesiyle örtmek',
+                best: true,
+                feedback: 'Mükemmel! Oksijen kesildiğinde yağ yangını kendi kendine söner. Su dökmemek hayat kurtarır.'
+              }
+            ]
+          }
+        ],
+        summary: 'İtfaiyecilik cesaret kadar bilimdir: yangının türünü (katı, sıvı, elektrik) bilmek müdahalenin temelidir.'
+      },
+      {
+        id: 'arch',
+        name: 'Mimarlık Ofisi',
+        short: 'Mimarlık',
+        icon: '📐',
+        color: '#d97706',
+        headerBg: 'bg-amber-600',
+        missionTitle: 'Depreme Dayanıklı Planlama',
+        pos: { x: 16, z: 16 },
+        doorPos: { x: 16, z: 10.2 },
+        facing: 'north',
+        boxSize: { w: 9.5, d: 8 },
+        npcName: 'Mimar Zeynep',
+        intro: 'Yeni bir mahalle binası tasarlıyoruz. Estetik kadar güvenlik ve deprem dayanıklılığı da bizim sorumluluğumuzda.',
+        steps: [
+          {
+            question: 'Adım 1/2: Proje çiziminden önce hangi adım atlanmamalı?',
+            options: [
+              {
+                text: 'Zemin etüdü yapıp toprağın yapısını ve sıvılaşma riskini ölçmek',
+                best: true,
+                feedback: 'Kesinlikle! En sağlam bina bile zayıf zemin üzerinde güvenli değildir. Tasarım her zaman toprak verisiyle başlar.'
+              },
+              {
+                text: 'Önce dış cephe rengi ve balkon süslemelerini seçmek',
+                best: false,
+                feedback: 'Estetik önemlidir ama can güvenliğinden önce gelemez. Taşıyıcı sistem ve zemin analizi her zaman ilk sıradadır.'
+              }
+            ]
+          },
+          {
+            question: 'Adım 2/2: Acil tahliye ve kolon yerleşiminde hangisi doğrudur?',
+            options: [
+              {
+                text: 'Geniş oda olsun diye zemin kattaki taşıyıcı kolonları azaltmak',
+                best: false,
+                feedback: 'Depremde "yumuşak kat" oluşmasına yol açar ve binanın taşıyıcı dengesini ciddi şekilde zayıflatır.'
+              },
+              {
+                text: 'Simetrik taşıyıcı kolon düzeni ve engelsiz, geniş yangın/tahliye merdiveni',
+                best: true,
+                feedback: 'Harika tasarım! Düzenli kolonlar deprem yükünü eşit dağıtır, geniş tahliye yolları kriz anında can kurtarır.'
+              }
+            ]
+          }
+        ],
+        summary: 'Mimarlık yalnızca güzel yapılar çizmek değil; güvenli, erişilebilir ve afetlere dirençli yaşam alanları kurmaktır.'
+      },
+      // --- 4 YENİ DIŞ BÖLGE (Kuzey, Güney, Doğu, Batı) ---
+      {
+        id: 'tech',
+        name: 'Teknoloji Merkezi',
+        short: 'Yazılım',
+        icon: '💻',
+        color: '#0891b2',
+        headerBg: 'bg-cyan-600',
+        missionTitle: 'Siber Güvenlik & Sistem Tasarımı',
+        pos: { x: -15, z: -40 },
+        doorPos: { x: -15, z: -34.2 },
+        facing: 'south',
+        boxSize: { w: 10, d: 8 },
+        npcName: 'Mühendis Arda',
+        intro: 'Şehrin tüm enerji ve trafik sensörleri bu merkeze bağlı. Bugün şüpheli bir giriş denemesi tespit ettik.',
+        steps: [
+          {
+            question: 'Adım 1/2: Hesap ve sistem güvenliğinde ilk önlem nedir?',
+            options: [
+              {
+                text: 'Güçlü, benzersiz şifre ve iki aşamalı doğrulama (2FA) kullanmak',
+                best: true,
+                feedback: 'Doğru! İki aşamalı doğrulama, şifre sızsa bile yetkisiz erişimin önüne geçen en etkili kalkanlardan biridir.'
+              },
+              {
+                text: 'Tüm sistemlerde hatırlaması kolay tek bir şifre kullanmak',
+                best: false,
+                feedback: 'Tek bir sistemin şifresi ele geçirilirse tüm şehir altyapısı aynı anda risk altına girer.'
+              }
+            ]
+          },
+          {
+            question: 'Adım 2/2: Bilinmeyen bir e-posta eki gelirse ne yapmalısın?',
+            options: [
+              {
+                text: 'Merak edip hemen açarak içinde ne olduğuna bakmak',
+                best: false,
+                feedback: 'Zararlı yazılımlar en sık bu şekilde yayılır. Kaynağı doğrulanmayan ekler kesinlikle açılmamalıdır.'
+              },
+              {
+                text: 'Göndereni doğrulamadan açmamak ve güvenlik ekibine bildirmek',
+                best: true,
+                feedback: 'Harika! Oltalama (phishing) saldırılarını durdurmanın ilk adımı dikkatli doğrulama ve hızlı bildirimdir.'
+              }
+            ]
+          }
+        ],
+        summary: 'Yazılım ve teknoloji mühendisliği; sadece kod yazmak değil, şehirlerin güvenli ve kesintisiz çalışmasını sağlamaktır.'
+      },
+      {
+        id: 'school',
+        name: 'Bilim Akademisi',
+        short: 'Öğretmenlik',
+        icon: '🎓',
+        color: '#7c3aed',
+        headerBg: 'bg-violet-600',
+        missionTitle: 'Deney Tasarımı & Bilimsel Yöntem',
+        pos: { x: 15, z: 40 },
+        doorPos: { x: 15, z: 34.2 },
+        facing: 'north',
+        boxSize: { w: 10, d: 8 },
+        npcName: 'Öğretmen Deniz',
+        intro: 'Öğrencilerle güneş enerjili bir model araba deneyi yapıyoruz. Bilimsel yöntemle doğru sonuca ulaşalım.',
+        steps: [
+          {
+            question: 'Adım 1/2: Adil bir deney yaparken değişkenleri nasıl seçmelisin?',
+            options: [
+              {
+                text: 'Aynı anda hem ağırlığı hem tekerleği hem paneli değiştirmek',
+                best: false,
+                feedback: 'Her şeyi aynı anda değiştirirsen hangi değişikliğin sonucu etkilediğini anlayamazsın.'
+              },
+              {
+                text: 'Yalnızca test ettiğin tek bir değişkeni değiştirip diğerlerini sabit tutmak',
+                best: true,
+                feedback: 'Süper! Kontrollü deneyde tek değişken ilkesi, neden-sonuç ilişkisini net biçimde kanıtlar.'
+              }
+            ]
+          },
+          {
+            question: 'Adım 2/2: Sonuçlar tahmininden farklı çıkarsa ne yapmalısın?',
+            options: [
+              {
+                text: 'Verileri inceleyip hipotezi güncelleyerek deneyi tekrar etmek',
+                best: true,
+                feedback: 'Tebrikler! Bilimde beklenmedik sonuçlar başarısızlık değil, yeni bir keşfin başlangıcıdır.'
+              },
+              {
+                text: 'Tahminim doğru görünsün diye ölçümleri değiştirmek',
+                best: false,
+                feedback: 'Bilimsel dürüstlük esastır. Veriyi değiştirmek yanlış sonuçlara ve güven kaybına yol açar.'
+              }
+            ]
+          }
+        ],
+        summary: 'Öğretmenlik ve bilim insanlığı; merak etmeyi öğretmek, kanıta dayalı düşünmek ve bilgiyi paylaşmaktır.'
+      },
+      {
+        id: 'vet',
+        name: 'Veteriner Kliniği',
+        short: 'Veterinerlik',
+        icon: '🐾',
+        color: '#059669',
+        headerBg: 'bg-emerald-600',
+        missionTitle: 'Evcil Hayvan Acil Bakım & Sağlık',
+        pos: { x: 40, z: -15 },
+        doorPos: { x: 34.2, z: -15 },
+        facing: 'west',
+        boxSize: { w: 9, d: 8 },
+        npcName: 'Vet. Hekim Emre',
+        intro: 'Parkta bulunan halsiz bir kedi kliniğimize getirildi. Doğru ilk değerlendirme ve koruyucu sağlık çok önemli.',
+        steps: [
+          {
+            question: 'Adım 1/2: Sıcak havada susuz kalmış bir hayvana ilk yaklaşım?',
+            options: [
+              {
+                text: 'Serin, gölge bir yere alıp yavaşça temiz içme suyu sunmak',
+                best: true,
+                feedback: 'Harika! Stresi azaltmak ve kontrollü sıvı desteği sağlamak güvenli ilk müdahaledir.'
+              },
+              {
+                text: 'Hemen soğuk su döküp zorla yemek yedirmeye çalışmak',
+                best: false,
+                feedback: 'Ani soğuk şok ve zorla besleme hayvanda panik ve solunum sorunlarına yol açabilir.'
+              }
+            ]
+          },
+          {
+            question: 'Adım 2/2: Hayvanları bulaşıcı hastalıklardan korumanın en etkili yolu?',
+            options: [
+              {
+                text: 'Sadece hastalandıklarında kliniğe götürmek',
+                best: false,
+                feedback: 'Tedavi her zaman daha zordur; önleyici sağlık kontrolleri hem daha güvenli hem daha etkilidir.'
+              },
+              {
+                text: 'Düzenli aşı takvimi ve periyodik veteriner muayenesi',
+                best: true,
+                feedback: 'Doğru! Aşılama ve düzenli kontrol, hem hayvanların hem de toplum sağlığının korunmasını sağlar.'
+              }
+            ]
+          }
+        ],
+        summary: 'Veteriner hekimlik; tüm canlıların refahını koruyarak doğa ve şehir yaşamı arasında sağlıklı bir denge kurar.'
+      },
+      {
+        id: 'chef',
+        name: 'Gastronomi Atölyesi',
+        short: 'Aşçılık',
+        icon: '👨‍🍳',
+        color: '#ea580c',
+        headerBg: 'bg-orange-600',
+        missionTitle: 'Mutfak Hijyeni & Dengeli Menü',
+        pos: { x: -40, z: 15 },
+        doorPos: { x: -34.2, z: 15 },
+        facing: 'east',
+        boxSize: { w: 9, d: 8 },
+        npcName: 'Şef Leyla',
+        intro: 'Şehir festivali için yüzlerce kişiye sağlıklı bir menü hazırlıyoruz. Lezzet kadar gıda güvenliği de kritik.',
+        steps: [
+          {
+            question: 'Adım 1/2: Çiğ tavuk ve taze salata hazırlarken en doğru kural?',
+            options: [
+              {
+                text: 'Ayrı kesme tahtaları ve bıçaklar kullanıp elleri sık sık yıkamak',
+                best: true,
+                feedback: 'Tam isabet! Çapraz bulaşmayı önlemek profesyonel mutfaklarda gıda güvenliğinin altın kuralıdır.'
+              },
+              {
+                text: 'Aynı tahtada hızlıca doğrayıp sadece suyla çalkalamak',
+                best: false,
+                feedback: 'Çiğ etteki bakteriler salataya geçerek ciddi gıda zehirlenmesine neden olabilir.'
+              }
+            ]
+          },
+          {
+            question: 'Adım 2/2: Besin israfını azaltmak için hangisi en iyisidir?',
+            options: [
+              {
+                text: 'İhtiyaçtan fazla malzeme alıp kalanları çöpe atmak',
+                best: false,
+                feedback: 'Bu hem kaynak israfına hem de gereksiz çevre yüküne yol açar.'
+              },
+              {
+                text: 'Doğru porsiyon planlaması ve uygun soğuk zincir saklama',
+                best: true,
+                feedback: 'Harika! Planlı üretim ve doğru saklama hem tazeliği korur hem sürdürülebilirliğe katkı sağlar.'
+              }
+            ]
+          }
+        ],
+        summary: 'Aşçılık ve gastronomi; yaratıcılıkla bilimi buluşturup güvenli, sağlıklı ve sürdürülebilir sofralar kurmaktır.'
+      }
+    ];
+
+    const completedSet = new Set();
+    let activeProfession = null;
+    let currentStepIndex = 0;
+    let modalOpen = false;
+    let nearbyProfession = null;
+
+    // =========================================================================
+    // 2. THREE.JS SAHNE, IŞIK, KAMERA
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9bd7f5);
+    scene.fog = new THREE.Fog(0xcbd5e1, 130, 320);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 320);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    // Işıklar
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x7cb342, 0.85);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff6e5, 1.0);
+    dirLight.position.set(48, 68, 42);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 5;
+    dirLight.shadow.camera.far = 190;
+    const d = 68;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    function makeSignTexture(text, bgColor, textColor = '#ffffff') {
+      const cv = document.createElement('canvas');
+      cv.width = 512;
+      cv.height = 128;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, cv.width - 16, cv.height - 16);
+      ctx.fillStyle = textColor;
+      ctx.font = 'bold 42px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, cv.width / 2, cv.height / 2);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    const colliders = [];
+
+    // =========================================================================
+    // 3. GENİŞLETİLMİŞ ZEMİN, YOLLAR, ÇEVRE YOLU, SINIRLAR & FISKİYE
+    // =========================================================================
+    const cityHalf = 52;
+    const worldSize = cityHalf * 2;
+    const ringRadius = 27.5;
+    const ringWidth = 5.5;
+
+    // Atmosfer: Gradient Gökyüzü Kubbesi, Güneş & Süzülen Bulutlar
+    const skyCv = document.createElement('canvas');
+    skyCv.width = 16; skyCv.height = 256;
+    const sctx = skyCv.getContext('2d');
+    const skyGrad = sctx.createLinearGradient(0, 0, 0, 256);
+    skyGrad.addColorStop(0.0, '#1e3a8a');
+    skyGrad.addColorStop(0.38, '#3b82f6');
+    skyGrad.addColorStop(0.68, '#93c5fd');
+    skyGrad.addColorStop(1.0, '#e0f2fe');
+    sctx.fillStyle = skyGrad;
+    sctx.fillRect(0, 0, 16, 256);
+    const skyTex = new THREE.CanvasTexture(skyCv);
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(220, 24, 16),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
+    );
+    scene.add(skyDome);
+
+    const sunDisk = new THREE.Mesh(
+      new THREE.SphereGeometry(8, 20, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfef9c3, fog: false })
+    );
+    sunDisk.position.set(95, 92, -120);
+    scene.add(sunDisk);
+
+    const clouds = [];
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, transparent: true, opacity: 0.92, fog: false });
+    for (let i = 0; i < 12; i++) {
+      const cg = new THREE.Group();
+      const puffs = 3 + (i % 3);
+      for (let p = 0; p < puffs; p++) {
+        const pf = new THREE.Mesh(new THREE.SphereGeometry(3.2 + Math.random() * 2.2, 10, 10), cloudMat);
+        pf.position.set(p * 3.4 - 3.5, Math.random() * 1.1, Math.random() * 1.8);
+        pf.scale.y = 0.6;
+        cg.add(pf);
+      }
+      cg.position.set(-120 + i * 22, 46 + (i % 4) * 5, -90 + ((i * 37) % 180));
+      cg.userData = { speed: 1.4 + (i % 4) * 0.45 };
+      scene.add(cg);
+      clouds.push(cg);
+    }
+
+    // Prosedürel Asfalt ve Çim Dokuları
+    const asphaltCv = document.createElement('canvas');
+    asphaltCv.width = 256; asphaltCv.height = 256;
+    const actx = asphaltCv.getContext('2d');
+    actx.fillStyle = '#334155';
+    actx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4500; i++) {
+      const v = 35 + Math.floor(Math.random() * 45);
+      actx.fillStyle = `rgb(${v},${v + 4},${v + 10})`;
+      actx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+    const asphaltTex = new THREE.CanvasTexture(asphaltCv);
+    asphaltTex.wrapS = THREE.RepeatWrapping; asphaltTex.wrapT = THREE.RepeatWrapping;
+    asphaltTex.repeat.set(8, 8);
+
+    const grassCv = document.createElement('canvas');
+    grassCv.width = 256; grassCv.height = 256;
+    const gctx = grassCv.getContext('2d');
+    gctx.fillStyle = '#6db354';
+    gctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4000; i++) {
+      gctx.fillStyle = i % 2 === 0 ? 'rgba(34,197,94,0.22)' : 'rgba(20,83,45,0.12)';
+      gctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 6);
+    }
+    const grassTex = new THREE.CanvasTexture(grassCv);
+    grassTex.wrapS = THREE.RepeatWrapping; grassTex.wrapT = THREE.RepeatWrapping;
+    grassTex.repeat.set(14, 14);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(240, 240),
+      new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.92 });
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
+
+    const plaza = new THREE.Mesh(
+      new THREE.BoxGeometry(worldSize, 0.12, worldSize),
+      new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 })
+    );
+    plaza.position.y = 0.02;
+    plaza.receiveShadow = true;
+    scene.add(plaza);
+
+    // Ana Haç Yollar
+    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(worldSize, 0.16, 7.5), roadMat);
+    roadEW.position.y = 0.05;
+    roadEW.receiveShadow = true;
+    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.16, worldSize), roadMat);
+    roadNS.position.y = 0.05;
+    roadNS.receiveShadow = true;
+    scene.add(roadEW, roadNS);
+
+    // Çevre Yolu
+    const ringLen = ringRadius * 2 + ringWidth;
+    const ringN = new THREE.Mesh(new THREE.BoxGeometry(ringLen, 0.15, ringWidth), roadMat);
+    ringN.position.set(0, 0.045, -ringRadius);
+    ringN.receiveShadow = true;
+    const ringS = ringN.clone(); ringS.position.z = ringRadius;
+    const ringE = new THREE.Mesh(new THREE.BoxGeometry(ringWidth, 0.15, ringLen), roadMat);
+    ringE.position.set(ringRadius, 0.045, 0);
+    ringE.receiveShadow = true;
+    const ringW = ringE.clone(); ringW.position.x = -ringRadius;
+    scene.add(ringN, ringS, ringE, ringW);
+
+    // Orta Park Meydanı
+    const centerPlaza = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.7, 0.22, 32), sidewalkMat);
+    centerPlaza.position.y = 0.1;
+    centerPlaza.receiveShadow = true;
+    scene.add(centerPlaza);
+
+    // Yol şerit çizgileri + yaya geçitleri (zebra)
+    const lineMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc });
+    for (let i = -48; i <= 48; i += 4) {
+      if (Math.abs(i) < 9 || (Math.abs(i) > 23 && Math.abs(i) < 32)) continue;
+      const dashEW = new THREE.Mesh(new THREE.BoxGeometry(2, 0.18, 0.22), lineMat);
+      dashEW.position.set(i, 0.06, 0);
+      const dashNS = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 2), lineMat);
+      dashNS.position.set(0, 0.06, i);
+      scene.add(dashEW, dashNS);
+    }
+    for (let i = -24; i <= 24; i += 4) {
+      if (Math.abs(i) < 5) continue;
+      const dN = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.17, 0.18), lineMat);
+      dN.position.set(i, 0.055, -ringRadius);
+      const dS = dN.clone(); dS.position.z = ringRadius;
+      const dE = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.17, 1.8), lineMat);
+      dE.position.set(ringRadius, 0.055, i);
+      const dW = dE.clone(); dW.position.x = -ringRadius;
+      scene.add(dN, dS, dE, dW);
+    }
+    // Zebra yaya geçitleri
+    [-9.5, 9.5].forEach(pos => {
+      for (let s = -2.8; s <= 2.8; s += 0.95) {
+        const z1 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.18, 0.45), lineMat);
+        z1.position.set(pos, 0.06, s);
+        const z2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 1.8), lineMat);
+        z2.position.set(s, 0.06, pos);
+        scene.add(z1, z2);
+      }
+    });
+
+    // Dört yanda dekoratif sınır bordürleri / çalılar
+    const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.85 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
+    [
+      { x: 0, z: -cityHalf, w: worldSize, d: 1.2 },
+      { x: 0, z: cityHalf, w: worldSize, d: 1.2 },
+      { x: -cityHalf, z: 0, w: 1.2, d: worldSize },
+      { x: cityHalf, z: 0, w: 1.2, d: worldSize }
+    ].forEach(f => {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(f.w, 0.45, f.d), postMat);
+      curb.position.set(f.x, 0.22, f.z);
+      curb.receiveShadow = true;
+      curb.castShadow = true;
+      scene.add(curb);
+      const hedge = new THREE.Mesh(
+        new THREE.BoxGeometry(f.w > f.d ? f.w - 0.6 : 0.9, 0.68, f.d > f.w ? f.d - 0.6 : 0.9),
+        hedgeMat
+      );
+      hedge.position.set(f.x, 0.72, f.z);
+      hedge.castShadow = true;
+      scene.add(hedge);
+    });
+
+    // Uzak Şehir Silüeti (Arka plan gökdelenleri — metropol havası)
+    const skyBuildCv = document.createElement('canvas');
+    skyBuildCv.width = 64; skyBuildCv.height = 128;
+    const sbctx = skyBuildCv.getContext('2d');
+    sbctx.fillStyle = '#334155';
+    sbctx.fillRect(0, 0, 64, 128);
+    for (let r = 0; r < 14; r++) {
+      for (let c = 0; c < 4; c++) {
+        sbctx.fillStyle = Math.random() > 0.35 ? '#bae6fd' : '#1e293b';
+        sbctx.fillRect(6 + c * 14, 6 + r * 8.5, 8, 5);
+      }
+    }
+    const skyBuildTex = new THREE.CanvasTexture(skyBuildCv);
+    skyBuildTex.wrapS = THREE.RepeatWrapping; skyBuildTex.wrapT = THREE.RepeatWrapping;
+    const skyLineMat = new THREE.MeshStandardMaterial({ map: skyBuildTex, roughness: 0.7 });
+    const skylineSpots = [
+      [-68, -68, 12, 34], [-42, -74, 11, 26], [-18, -76, 13, 42], [18, -74, 12, 30], [48, -72, 14, 38], [72, -64, 11, 28],
+      [-74, -36, 12, 29], [-76, 0, 14, 44], [-74, 36, 11, 25], [-68, 68, 13, 35],
+      [74, -34, 12, 32], [76, 6, 14, 46], [74, 38, 11, 27], [68, 68, 12, 33],
+      [-40, 74, 12, 28], [-12, 76, 14, 40], [22, 74, 11, 29], [46, 72, 13, 36]
+    ];
+    skylineSpots.forEach(([sx, sz, sw, sh]) => {
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sw), skyLineMat);
+      tower.position.set(sx, sh / 2, sz);
+      scene.add(tower);
+    });
+
+    // 360° Panoramik Uzak Şehir Ufku (binaların arkasındaki mavi boşluğu tamamen kapatır)
+    const panoCv = document.createElement('canvas');
+    panoCv.width = 1024; panoCv.height = 256;
+    const pctx = panoCv.getContext('2d');
+    pctx.clearRect(0, 0, 1024, 256);
+    const shades = ['#334155', '#475569', '#1e293b', '#3b4a5e', '#2d3748'];
+    let bx = 0;
+    while (bx < 1024) {
+      const bw = 28 + Math.floor(Math.random() * 42);
+      const bh = 95 + Math.floor(Math.random() * 140);
+      pctx.fillStyle = shades[Math.floor(Math.random() * shades.length)];
+      pctx.fillRect(bx, 256 - bh, bw, bh);
+      // Küçük pencereler
+      for (let wy = 256 - bh + 10; wy < 248; wy += 12) {
+        for (let wx = bx + 5; wx < bx + bw - 6; wx += 9) {
+          pctx.fillStyle = Math.random() > 0.45 ? 'rgba(186,230,253,0.75)' : 'rgba(254,240,138,0.45)';
+          pctx.fillRect(wx, wy, 4, 6);
+        }
+      }
+      bx += bw - 4;
+    }
+    const panoTex = new THREE.CanvasTexture(panoCv);
+    panoTex.wrapS = THREE.RepeatWrapping;
+    panoTex.repeat.set(3, 1);
+    const cityHorizon = new THREE.Mesh(
+      new THREE.CylinderGeometry(165, 165, 56, 48, 1, true),
+      new THREE.MeshBasicMaterial({ map: panoTex, transparent: true, side: THREE.BackSide, fog: false })
+    );
+    cityHorizon.position.y = 26;
+    scene.add(cityHorizon);
+
+    // Meydan bankları
+    const plazaBenchMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
+    [0, Math.PI / 2, Math.PI, -Math.PI / 2].forEach(ang => {
+      const bg = new THREE.Group();
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.55), plazaBenchMat);
+      seat.position.y = 0.52;
+      const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.48), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      l1.position.set(-0.85, 0.22, 0);
+      const l2 = l1.clone(); l2.position.x = 0.85;
+      bg.add(seat, l1, l2);
+      bg.position.set(Math.sin(ang + 0.78) * 5.6, 0.1, Math.cos(ang + 0.78) * 5.6);
+      bg.rotation.y = ang + 0.78;
+      scene.add(bg);
+    });
+
+    // Fıskiye
+    const fountainBase = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.7, 20), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.5 }));
+    fountainBase.position.y = 0.45;
+    fountainBase.castShadow = true;
+    fountainBase.receiveShadow = true;
+    scene.add(fountainBase);
+
+    const fountainWater = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.4, 20), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.2 }));
+    fountainWater.position.y = 0.65;
+    scene.add(fountainWater);
+
+    const fountainPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 2.1, 12), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+    fountainPillar.position.y = 1.4;
+    fountainPillar.castShadow = true;
+    scene.add(fountainPillar);
+
+    const fountainTop = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.35, 0.35, 16), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+    fountainTop.position.y = 2.4;
+    scene.add(fountainTop);
+
+    const waterDrops = [];
+    const dropMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+    for (let i = 0; i < 12; i++) {
+      const drop = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), dropMat);
+      drop.userData = { angle: (i / 12) * Math.PI * 2, phase: Math.random() * Math.PI * 2 };
+      scene.add(drop);
+      waterDrops.push(drop);
+    }
+    colliders.push({ minX: -2.9, maxX: 2.9, minZ: -2.9, maxZ: 2.9 });
+
+    // =========================================================================
+    // 4. BİNALAR (4 Yön Destekli) & ETKİLEŞİM HALKALARI
+    // =========================================================================
+    const beacons = [];
+    const interactionRings = {};
+
+    const facingRotation = {
+      south: 0,
+      north: Math.PI,
+      east: Math.PI / 2,
+      west: -Math.PI / 2
+    };
+
+    function addBuilding(prof) {
+      const group = new THREE.Group();
+      const { x, z } = prof.pos;
+      const { w, d } = prof.boxSize;
+      const facing = prof.facing || 'south';
+      group.position.set(x, 0, z);
+      group.rotation.y = facingRotation[facing] || 0;
+
+      // Alt kaldırım pedi
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(w + 2.6, 0.22, d + 2.6), sidewalkMat);
+      pad.position.y = 0.08;
+      pad.receiveShadow = true;
+      group.add(pad);
+
+      let bodyColor = 0xffffff;
+      let roofColor = prof.color;
+      let h = 6.2;
+
+      if (prof.id === 'police') { bodyColor = 0xeef2ff; roofColor = 0x1d4ed8; h = 6.0; }
+      else if (prof.id === 'hospital') { bodyColor = 0xffffff; roofColor = 0xe11d48; h = 7.4; }
+      else if (prof.id === 'fire') { bodyColor = 0xfef2f2; roofColor = 0xb91c1c; h = 5.6; }
+      else if (prof.id === 'arch') { bodyColor = 0xfffbeb; roofColor = 0xd97706; h = 6.8; }
+      else if (prof.id === 'tech') { bodyColor = 0xecfeff; roofColor = 0x0891b2; h = 7.6; }
+      else if (prof.id === 'school') { bodyColor = 0xf5f3ff; roofColor = 0x7c3aed; h = 6.4; }
+      else if (prof.id === 'vet') { bodyColor = 0xecfdf5; roofColor = 0x059669; h = 5.8; }
+      else if (prof.id === 'chef') { bodyColor = 0xfff7ed; roofColor = 0xea580c; h = 5.9; }
+
+      const facadeCv = document.createElement('canvas');
+      facadeCv.width = 256; facadeCv.height = 256;
+      const fctx = facadeCv.getContext('2d');
+      fctx.fillStyle = '#' + bodyColor.toString(16).padStart(6, '0');
+      fctx.fillRect(0, 0, 256, 256);
+      // İnce sıva / tuğla dokusu
+      for (let i = 0; i < 1200; i++) {
+        fctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.05)';
+        fctx.fillRect(Math.random() * 256, Math.random() * 256, 6, 3);
+      }
+      // Kat çizgileri ve yan/arka cephe pencereleri
+      fctx.fillStyle = 'rgba(15,23,42,0.09)';
+      fctx.fillRect(0, 124, 256, 5);
+      fctx.fillRect(0, 248, 256, 8);
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 4; col++) {
+          const wx = 18 + col * 60;
+          const wy = 28 + row * 124;
+          fctx.fillStyle = '#334155';
+          fctx.fillRect(wx - 3, wy - 3, 42, 62);
+          const wg = fctx.createLinearGradient(wx, wy, wx, wy + 56);
+          wg.addColorStop(0, '#7dd3fc');
+          wg.addColorStop(1, '#0284c7');
+          fctx.fillStyle = wg;
+          fctx.fillRect(wx, wy, 36, 56);
+          fctx.fillStyle = 'rgba(255,255,255,0.35)';
+          fctx.fillRect(wx + 2, wy + 2, 10, 52);
+        }
+      }
+      const facadeTex = new THREE.CanvasTexture(facadeCv);
+      facadeTex.needsUpdate = true;
+
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.65 })
+      );
+      body.position.y = h / 2 + 0.18;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      group.add(body);
+
+      const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.42 });
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.45, 0.55, d + 0.45), roofMat);
+      roof.position.y = h + 0.4;
+      roof.castShadow = true;
+      group.add(roof);
+
+      // Çatı klima / havalandırma üniteleri
+      const acMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.3 });
+      const ac = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.65, 1.2), acMat);
+      ac.position.set(-w * 0.25, h + 0.95, -d * 0.18);
+      ac.castShadow = true;
+      group.add(ac);
+
+      // Giriş basamakları, kapı çerçevesi ve saçak
+      const step = new THREE.Mesh(new THREE.BoxGeometry(prof.id === 'fire' ? 3.8 : 2.8, 0.22, 1.0), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }));
+      step.position.set(0, 0.18, d / 2 + 0.5);
+      step.receiveShadow = true;
+      group.add(step);
+
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(prof.id === 'fire' ? 3.5 : 2.4, 3.0, 0.3), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+      frame.position.set(0, 1.62, d / 2 + 0.05);
+      group.add(frame);
+
+      const doorMat = new THREE.MeshStandardMaterial({
+        color: prof.id === 'fire' ? 0xfacc15 : 0x38bdf8,
+        roughness: 0.2,
+        metalness: 0.35
+      });
+      const door = new THREE.Mesh(new THREE.BoxGeometry(prof.id === 'fire' ? 3.1 : 2.0, 2.7, 0.34), doorMat);
+      door.position.set(0, 1.56, d / 2 + 0.08);
+      group.add(door);
+
+      // Giriş saksıları
+      [-w * 0.38, w * 0.38].forEach(px => {
+        const pot = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.55, 0.7), new THREE.MeshStandardMaterial({ color: 0x78716c }));
+        pot.position.set(px, 0.42, d / 2 + 0.75);
+        pot.castShadow = true;
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), new THREE.MeshStandardMaterial({ color: 0x16a34a }));
+        bush.position.set(px, 0.92, d / 2 + 0.75);
+        bush.castShadow = true;
+        group.add(pot, bush);
+      });
+
+      // Tabela
+      const signTex = makeSignTexture(prof.name.toUpperCase(), prof.color);
+      const signMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.78, 1.35, 0.32),
+        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.3 })
+      );
+      signMesh.position.set(0, h + 1.55, d / 2 - 0.1);
+      signMesh.castShadow = true;
+      group.add(signMesh);
+
+      // Özel bina detayları
+      if (prof.id === 'hospital') {
+        const crossMat = new THREE.MeshStandardMaterial({ color: 0xe11d48 });
+        const c1 = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.6, 0.3), crossMat);
+        const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.2, 0.3), crossMat);
+        c1.position.set(0, 5.2, d / 2 + 0.15);
+        c2.position.set(0, 5.2, d / 2 + 0.15);
+        group.add(c1, c2);
+      } else if (prof.id === 'fire') {
+        // Gerçekçi İtfaiye Aracı (tekerlekli, merdivenli, şeritli, sirenli)
+        const ft = new THREE.Group();
+        ft.position.set(w / 2 + 2.6, 0, 0.2);
+
+        const ftRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.32, metalness: 0.25 });
+        const ftWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+        const ftDark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+        const ftGlass = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.55 });
+        const ftSilver = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.7 });
+        const ftTire = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+
+        // Alt şasi
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.38, 5.4), ftDark);
+        chassis.position.set(0, 0.58, 0);
+        chassis.castShadow = true;
+        ft.add(chassis);
+
+        // Arka ekipman gövdesi
+        const rearBody = new THREE.Mesh(new THREE.BoxGeometry(2.26, 1.55, 3.65), ftRed);
+        rearBody.position.set(0, 1.52, -0.78);
+        rearBody.castShadow = true;
+        rearBody.receiveShadow = true;
+        ft.add(rearBody);
+
+        // Yan beyaz şeritler ve dolap kapakları
+        [-1.14, 1.14].forEach(sx => {
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 5.0), ftWhite);
+          stripe.position.set(sx, 1.1, 0);
+          ft.add(stripe);
+          [-1.7, -0.45, 0.6].forEach(sz => {
+            const shutter = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.9, 0.95), ftSilver);
+            shutter.position.set(sx, 1.66, sz);
+            ft.add(shutter);
+          });
+        });
+
+        // Ön sürücü kabini
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(2.24, 1.72, 1.62), ftRed);
+        cab.position.set(0, 1.6, 1.88);
+        cab.castShadow = true;
+        ft.add(cab);
+
+        // Ön cam ve yan camlar
+        const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.72, 0.08), ftGlass);
+        windshield.position.set(0, 1.92, 2.68);
+        ft.add(windshield);
+        [-1.13, 1.13].forEach(sx => {
+          const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 0.95), ftGlass);
+          sideWin.position.set(sx, 1.92, 1.96);
+          ft.add(sideWin);
+        });
+
+        // Ön krom tampon, ızgara, farlar & arka stoplar
+        const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.34, 0.26), ftSilver);
+        bumper.position.set(0, 0.62, 2.75);
+        ft.add(bumper);
+        const grille = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.42, 0.08), ftSilver);
+        grille.position.set(0, 1.12, 2.7);
+        ft.add(grille);
+        [-0.78, 0.78].forEach(lx => {
+          const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.08), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+          hl.position.set(lx, 1.02, 2.71);
+          const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.08), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+          tl.position.set(lx, 1.02, -2.62);
+          ft.add(hl, tl);
+        });
+
+        // Tepe siren lambaları (mavi + kırmızı)
+        const sBlue = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.22, 0.34), new THREE.MeshStandardMaterial({ color: 0x2563eb, emissive: 0x2563eb, emissiveIntensity: 0.9 }));
+        sBlue.position.set(-0.45, 2.58, 1.95);
+        const sRed = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.22, 0.34), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.9 }));
+        sRed.position.set(0.45, 2.58, 1.95);
+        ft.add(sBlue, sRed);
+
+        // Çatıda uzatılabilir gri merdiven
+        const ladderGroup = new THREE.Group();
+        ladderGroup.position.set(0, 2.48, -0.55);
+        ladderGroup.rotation.x = 0.06;
+        [-0.36, 0.36].forEach(rx => {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 3.8), ftSilver);
+          rail.position.x = rx;
+          rail.castShadow = true;
+          ladderGroup.add(rail);
+        });
+        for (let rz = -1.65; rz <= 1.65; rz += 0.42) {
+          const rung = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.08, 0.08), ftSilver);
+          rung.position.z = rz;
+          ladderGroup.add(rung);
+        }
+        ft.add(ladderGroup);
+
+        // 6 adet tekerlek + jant
+        [1.82, -0.55, -1.75].forEach(wz => {
+          [-1.16, 1.16].forEach(wx => {
+            const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.3, 18), ftTire);
+            tire.rotation.z = Math.PI / 2;
+            tire.position.set(wx, 0.44, wz);
+            tire.castShadow = true;
+            const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.32, 12), ftSilver);
+            rim.rotation.z = Math.PI / 2;
+            rim.position.set(wx, 0.44, wz);
+            ft.add(tire, rim);
+          });
+        });
+
+        group.add(ft);
+
+        // Dünya ekseninde (north facing = 180° -> yerel +x = dünya -x, yerel +z = dünya -z)
+        const tx = x - (w / 2 + 2.6);
+        const tz = z - 0.2;
+        colliders.push({ minX: tx - 1.5, maxX: tx + 1.5, minZ: tz - 3.0, maxZ: tz + 3.0 });
+      } else if (prof.id === 'police') {
+        const lightBlue = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.35, 0.5), new THREE.MeshStandardMaterial({ color: 0x2563eb, emissive: 0x1d4ed8, emissiveIntensity: 0.7 }));
+        const lightRed = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.35, 0.5), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.7 }));
+        lightBlue.position.set(-0.45, h + 0.95, 0);
+        lightRed.position.set(0.45, h + 0.95, 0);
+        group.add(lightBlue, lightRed);
+      } else if (prof.id === 'arch') {
+        // Gri görünen saydam metalik bant kaldırıldı; yerine sıcak mimari kat kornişi eklendi
+        const archTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(w + 0.35, 0.26, d + 0.35),
+          new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45 })
+        );
+        archTrim.position.y = 3.55;
+        archTrim.castShadow = true;
+        group.add(archTrim);
+      } else if (prof.id === 'tech') {
+        // Çatıda uydu/anten kulesi
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 2.8, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+        mast.position.set(0, h + 2.0, -1.2);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
+        tip.position.set(0, h + 3.4, -1.2);
+        group.add(mast, tip);
+      } else if (prof.id === 'school') {
+        // Ön giriş saçağı
+        const awning = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.35, 1.6), new THREE.MeshStandardMaterial({ color: 0x6d28d9 }));
+        awning.position.set(0, 3.2, d / 2 + 0.7);
+        awning.castShadow = true;
+        group.add(awning);
+      } else if (prof.id === 'vet') {
+        // Yeşil sağlık artısı
+        const vm = new THREE.MeshStandardMaterial({ color: 0x10b981 });
+        const v1 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 0.25), vm);
+        const v2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.8, 0.25), vm);
+        v1.position.set(0, 4.6, d / 2 + 0.15);
+        v2.position.set(0, 4.6, d / 2 + 0.15);
+        group.add(v1, v2);
+      } else if (prof.id === 'chef') {
+        // Şeritli kafe/atölye tentesi
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, 0.32, 1.8), new THREE.MeshStandardMaterial({ color: 0xf97316 }));
+        canopy.position.set(0, 3.1, d / 2 + 0.8);
+        canopy.rotation.x = 0.2;
+        canopy.castShadow = true;
+        group.add(canopy);
+      }
+
+      // Etkileşim halkası (kapı önünde)
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.5, 2.05, 32),
+        new THREE.MeshBasicMaterial({
+          color: prof.color,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85
+        })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(0, 0.16, d / 2 + 1.8);
+      group.add(ring);
+      interactionRings[prof.id] = ring;
+
+      // Süzülen işaret elması
+      const beacon = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.68),
+        new THREE.MeshStandardMaterial({ color: prof.color, emissive: prof.color, emissiveIntensity: 0.45 })
+      );
+      beacon.position.set(prof.doorPos.x, h + 3.5, prof.doorPos.z);
+      beacon.userData = { baseY: beacon.position.y, phase: Math.random() * Math.PI * 2, id: prof.id };
+      scene.add(beacon);
+      beacons.push(beacon);
+
+      scene.add(group);
+
+      // Çarpışma kutusu (Doğu/Batı binaları için w ve d yer değiştirir)
+      const halfX = (facing === 'east' || facing === 'west') ? d / 2 : w / 2;
+      const halfZ = (facing === 'east' || facing === 'west') ? w / 2 : d / 2;
+      colliders.push({
+        minX: x - halfX - 0.55,
+        maxX: x + halfX + 0.55,
+        minZ: z - halfZ - 0.55,
+        maxZ: z + halfZ + 0.55
+      });
+    }
+
+    PROFESSIONS.forEach(addBuilding);
+
+    // =========================================================================
+    // 5. 4 YENİ DIŞ AKTİF ÇEVRE ALANI, AĞAÇLAR, LAMBALAR & TRAFİK
+    // =========================================================================
+    // 5a. Kuzey-Doğu (15, -40): Güneş Enerjisi & Dönen Rüzgar Türbini
+    const turbineBlades = new THREE.Group();
+    {
+      const baseX = 15, baseZ = -40;
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(11, 0.18, 9), sidewalkMat);
+      pad.position.set(baseX, 0.08, baseZ);
+      pad.receiveShadow = true;
+      scene.add(pad);
+
+      for (let i = -1; i <= 1; i++) {
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(2.4, 0.14, 1.8),
+          new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.45, roughness: 0.25 })
+        );
+        panel.position.set(baseX + i * 3.1, 1.1, baseZ + 1.8);
+        panel.rotation.x = 0.42;
+        panel.castShadow = true;
+        scene.add(panel);
+      }
+
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.46, 9.5, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+      tower.position.set(baseX, 4.75, baseZ - 2.2);
+      tower.castShadow = true;
+      scene.add(tower);
+
+      turbineBlades.position.set(baseX, 9.4, baseZ - 1.8);
+      for (let i = 0; i < 3; i++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.6, 0.14), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+        blade.position.y = 1.8;
+        const holder = new THREE.Group();
+        holder.rotation.z = (i * Math.PI * 2) / 3;
+        holder.add(blade);
+        turbineBlades.add(holder);
+      }
+      scene.add(turbineBlades);
+      colliders.push({ minX: baseX - 0.8, maxX: baseX + 0.8, minZ: baseZ - 3.0, maxZ: baseZ - 1.4 });
+    }
+
+    // 5b. Güney-Batı (-15, 40): Gerçekçi Basketbol Sahası (Çizgili Zemin, Fileli Pota, Tel Örgü & Kapı)
+    {
+      const cx = -15, cz = 40;
+
+      // Boyalı basketbol sahası dokusu (dış çizgi, orta saha çemberi, üçlük yayları, boyalı alanlar)
+      const cCv = document.createElement('canvas');
+      cCv.width = 1024; cCv.height = 682;
+      const cctx = cCv.getContext('2d');
+      cctx.fillStyle = '#c2410c';
+      cctx.fillRect(0, 0, cCv.width, cCv.height);
+      // Hafif doku
+      for (let i = 0; i < 1800; i++) {
+        cctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.04)';
+        cctx.fillRect(Math.random() * cCv.width, Math.random() * cCv.height, 4, 4);
+      }
+      // Boyalı pota altı alanları (keys)
+      cctx.fillStyle = '#1e3a8a';
+      cctx.fillRect(28, 226, 175, 230);
+      cctx.fillRect(cCv.width - 203, 226, 175, 230);
+      // Dış çizgi
+      cctx.strokeStyle = '#ffffff';
+      cctx.lineWidth = 10;
+      cctx.strokeRect(28, 28, cCv.width - 56, cCv.height - 56);
+      // Orta çizgi & çember
+      cctx.beginPath();
+      cctx.moveTo(cCv.width / 2, 28);
+      cctx.lineTo(cCv.width / 2, cCv.height - 28);
+      cctx.stroke();
+      cctx.fillStyle = '#1e3a8a';
+      cctx.beginPath();
+      cctx.arc(cCv.width / 2, cCv.height / 2, 86, 0, Math.PI * 2);
+      cctx.fill();
+      cctx.stroke();
+      // Üçlük yayları & serbest atış çemberleri
+      cctx.strokeRect(28, 226, 175, 230);
+      cctx.strokeRect(cCv.width - 203, 226, 175, 230);
+      cctx.beginPath();
+      cctx.arc(203, cCv.height / 2, 72, -Math.PI / 2, Math.PI / 2);
+      cctx.stroke();
+      cctx.beginPath();
+      cctx.arc(cCv.width - 203, cCv.height / 2, 72, Math.PI / 2, -Math.PI / 2);
+      cctx.stroke();
+      cctx.beginPath();
+      cctx.arc(72, cCv.height / 2, 240, -Math.PI / 2.2, Math.PI / 2.2);
+      cctx.stroke();
+      cctx.beginPath();
+      cctx.arc(cCv.width - 72, cCv.height / 2, 240, Math.PI - Math.PI / 2.2, Math.PI + Math.PI / 2.2);
+      cctx.stroke();
+
+      const courtTex = new THREE.CanvasTexture(cCv);
+      courtTex.needsUpdate = true;
+
+      const court = new THREE.Mesh(
+        new THREE.BoxGeometry(12, 0.16, 8),
+        new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.78 })
+      );
+      court.position.set(cx, 0.08, cz);
+      court.receiveShadow = true;
+      scene.add(court);
+
+      const courtBorder = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.12, 8.8), sidewalkMat);
+      courtBorder.position.set(cx, 0.05, cz);
+      courtBorder.receiveShadow = true;
+      scene.add(courtBorder);
+
+      // Fileli gerçekçi potalar
+      [-5.6, 5.6].forEach(offset => {
+        const dir = -Math.sign(offset);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.6, 10), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5 }));
+        pole.position.set(cx + offset, 1.8, cz);
+        pole.castShadow = true;
+
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.14), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+        arm.position.set(cx + offset + dir * 0.25, 3.3, cz);
+
+        const board = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.15, 1.65), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 }));
+        board.position.set(cx + offset + dir * 0.45, 3.35, cz);
+        board.castShadow = true;
+
+        const sq = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.56), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+        sq.position.set(cx + offset + dir * 0.46, 3.22, cz);
+
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.035, 8, 18), new THREE.MeshStandardMaterial({ color: 0xf97316, metalness: 0.4 }));
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(cx + offset + dir * 0.78, 3.05, cz);
+
+        const net = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.26, 0.18, 0.45, 10, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.85 })
+        );
+        net.position.set(cx + offset + dir * 0.78, 2.82, cz);
+
+        scene.add(pole, arm, board, sq, rim, net);
+        colliders.push({ minX: cx + offset - 0.4, maxX: cx + offset + 0.4, minZ: cz - 0.4, maxZ: cz + 0.4 });
+      });
+
+      // Saha kenarı ahşap seyirci bankları
+      const benchWood = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
+      [-3.2, 3.2].forEach(ox => {
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 0.55), benchWood);
+        seat.position.set(cx + ox, 0.52, cz + 3.85);
+        seat.castShadow = true;
+        const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 0.48), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+        leg1.position.set(cx + ox - 0.9, 0.24, cz + 3.85);
+        const leg2 = leg1.clone(); leg2.position.x = cx + ox + 0.9;
+        scene.add(seat, leg1, leg2);
+      });
+
+      // Tel örgü dokusu
+      const meshCv = document.createElement('canvas');
+      meshCv.width = 64; meshCv.height = 64;
+      const mctx = meshCv.getContext('2d');
+      mctx.clearRect(0, 0, 64, 64);
+      mctx.strokeStyle = 'rgba(203, 213, 225, 0.9)';
+      mctx.lineWidth = 3;
+      mctx.beginPath();
+      mctx.moveTo(0, 0); mctx.lineTo(64, 64);
+      mctx.moveTo(64, 0); mctx.lineTo(0, 64);
+      mctx.moveTo(32, 0); mctx.lineTo(64, 32);
+      mctx.moveTo(0, 32); mctx.lineTo(32, 64);
+      mctx.moveTo(32, 0); mctx.lineTo(0, 32);
+      mctx.moveTo(64, 32); mctx.lineTo(32, 64);
+      mctx.stroke();
+      const wireTex = new THREE.CanvasTexture(meshCv);
+      wireTex.wrapS = THREE.RepeatWrapping;
+      wireTex.wrapT = THREE.RepeatWrapping;
+
+      const fenceH = 2.8;
+      const fPostMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4, roughness: 0.5 });
+
+      function addFenceSegment(x1, z1, x2, z2) {
+        const len = Math.hypot(x2 - x1, z2 - z1);
+        const mx = (x1 + x2) / 2;
+        const mz = (z1 + z2) / 2;
+        const angle = Math.atan2(x2 - x1, z2 - z1);
+
+        const segTex = wireTex.clone();
+        segTex.needsUpdate = true;
+        segTex.repeat.set(Math.max(1, len * 1.4), fenceH * 1.4);
+
+        const panel = new THREE.Mesh(
+          new THREE.PlaneGeometry(len, fenceH),
+          new THREE.MeshBasicMaterial({ map: segTex, transparent: true, side: THREE.DoubleSide, opacity: 0.88 })
+        );
+        panel.position.set(mx, fenceH / 2 + 0.08, mz);
+        panel.rotation.y = angle + Math.PI / 2;
+        scene.add(panel);
+
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.1, 0.1), fPostMat);
+        rail.position.set(mx, fenceH + 0.08, mz);
+        rail.rotation.y = angle + Math.PI / 2;
+        scene.add(rail);
+
+        const steps = Math.max(1, Math.round(len / 3.2));
+        for (let i = 0; i <= steps; i++) {
+          const px = x1 + ((x2 - x1) * i) / steps;
+          const pz = z1 + ((z2 - z1) * i) / steps;
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, fenceH + 0.18, 8), fPostMat);
+          post.position.set(px, fenceH / 2 + 0.09, pz);
+          post.castShadow = true;
+          scene.add(post);
+        }
+
+        // Çarpışma kutusu
+        const isAlongX = Math.abs(x2 - x1) >= Math.abs(z2 - z1);
+        colliders.push({
+          minX: Math.min(x1, x2) - (isAlongX ? 0.15 : 0.45),
+          maxX: Math.max(x1, x2) + (isAlongX ? 0.15 : 0.45),
+          minZ: Math.min(z1, z2) - (isAlongX ? 0.45 : 0.15),
+          maxZ: Math.max(z1, z2) + (isAlongX ? 0.45 : 0.15)
+        });
+      }
+
+      const fx1 = cx - 6.4, fx2 = cx + 6.4;
+      const fz1 = cz - 4.4, fz2 = cz + 4.4;
+      const gateHalf = 1.6; // Kuzey (yola bakan) kenarda 3.2 birim genişliğinde giriş kapısı
+
+      addFenceSegment(fx1, fz2, fx2, fz2);            // Güney tel
+      addFenceSegment(fx1, fz1, fx1, fz2);            // Batı tel
+      addFenceSegment(fx2, fz1, fx2, fz2);            // Doğu tel
+      addFenceSegment(fx1, fz1, cx - gateHalf, fz1);  // Kuzey sol tel
+      addFenceSegment(cx + gateHalf, fz1, fx2, fz1);  // Kuzey sağ tel
+
+      // Kapı üst kemeri
+      const gateBar = new THREE.Mesh(new THREE.BoxGeometry(gateHalf * 2 + 0.3, 0.18, 0.22), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+      gateBar.position.set(cx, fenceH + 0.18, fz1);
+      scene.add(gateBar);
+    }
+
+    // 5c. Güney-Doğu (40, 15): Botanik Parkı & Süs Havuzu
+    {
+      const px = 40, pz = 15;
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.15, 11), new THREE.MeshStandardMaterial({ color: 0xa7f3d0, roughness: 0.9 }));
+      pad.position.set(px, 0.06, pz);
+      pad.receiveShadow = true;
+      scene.add(pad);
+
+      const pond = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.7, 0.25, 20), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2 }));
+      pond.position.set(px, 0.16, pz);
+      scene.add(pond);
+
+      const flowerColors = [0xf43f5e, 0xfacc15, 0xa855f7, 0xfb923c];
+      [[-2.8, -3.5], [2.8, -3.5], [-2.8, 3.5], [2.8, 3.5]].forEach(([ox, oz], idx) => {
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 0), new THREE.MeshStandardMaterial({ color: flowerColors[idx], roughness: 0.7 }));
+        bush.position.set(px + ox, 0.7, pz + oz);
+        bush.castShadow = true;
+        scene.add(bush);
+      });
+      colliders.push({ minX: px - 2.6, maxX: px + 2.6, minZ: pz - 2.6, maxZ: pz + 2.6 });
+    }
+
+    // 5d. Kuzey-Batı (-40, -15): Halı Saha / Futbol Sahası (Top Yok, Fileli Kaleler & Tel Örgü)
+    {
+      const fx = -40, fz = -15;
+      const fw = 9.5, fd = 14;
+
+      // Şeritli çim ve saha çizgileri dokusu (dikey yönelim: kaleler Kuzey & Güney)
+      const fCv = document.createElement('canvas');
+      fCv.width = 694; fCv.height = 1024;
+      const fctx = fCv.getContext('2d');
+      const stripeCount = 10;
+      const stripeH = fCv.height / stripeCount;
+      for (let s = 0; s < stripeCount; s++) {
+        fctx.fillStyle = s % 2 === 0 ? '#15803d' : '#16a34a';
+        fctx.fillRect(0, s * stripeH, fCv.width, stripeH + 1);
+      }
+      fctx.strokeStyle = '#ffffff';
+      fctx.lineWidth = 10;
+      // Dış çizgi
+      fctx.strokeRect(26, 26, fCv.width - 52, fCv.height - 52);
+      // Orta çizgi ve çember
+      fctx.beginPath();
+      fctx.moveTo(26, fCv.height / 2);
+      fctx.lineTo(fCv.width - 26, fCv.height / 2);
+      fctx.stroke();
+      fctx.beginPath();
+      fctx.arc(fCv.width / 2, fCv.height / 2, 88, 0, Math.PI * 2);
+      fctx.stroke();
+      fctx.fillStyle = '#ffffff';
+      fctx.beginPath();
+      fctx.arc(fCv.width / 2, fCv.height / 2, 10, 0, Math.PI * 2);
+      fctx.fill();
+      // Ceza sahaları ve kale alanları
+      fctx.strokeRect(175, 26, 344, 165);
+      fctx.strokeRect(175, fCv.height - 191, 344, 165);
+      fctx.strokeRect(255, 26, 184, 68);
+      fctx.strokeRect(255, fCv.height - 94, 184, 68);
+      // Penaltı noktaları
+      [140, fCv.height - 140].forEach(py => {
+        fctx.beginPath();
+        fctx.arc(fCv.width / 2, py, 8, 0, Math.PI * 2);
+        fctx.fill();
+      });
+
+      const pitchTex = new THREE.CanvasTexture(fCv);
+      pitchTex.needsUpdate = true;
+
+      const pitch = new THREE.Mesh(
+        new THREE.BoxGeometry(fw, 0.16, fd),
+        new THREE.MeshStandardMaterial({ map: pitchTex, roughness: 0.9 })
+      );
+      pitch.position.set(fx, 0.08, fz);
+      pitch.receiveShadow = true;
+      scene.add(pitch);
+
+      const pitchBorder = new THREE.Mesh(new THREE.BoxGeometry(fw + 1.0, 0.12, fd + 1.0), sidewalkMat);
+      pitchBorder.position.set(fx, 0.05, fz);
+      pitchBorder.receiveShadow = true;
+      scene.add(pitchBorder);
+
+      // Fileli iki futbol kalesi (Kuzey & Güney uçlar)
+      const postWMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.25 });
+      const netMat = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+      [-1, 1].forEach(side => {
+        const goal = new THREE.Group();
+        goal.position.set(fx, 0.16, fz + side * (fd / 2 - 0.55));
+        const gW = 3.2, gH = 1.9, gD = 1.1;
+        const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, gH, 8), postWMat);
+        pL.position.set(-gW / 2, gH / 2, 0);
+        const pR = pL.clone(); pR.position.x = gW / 2;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, gW + 0.1, 8), postWMat);
+        bar.rotation.z = Math.PI / 2;
+        bar.position.set(0, gH, 0);
+        const backNet = new THREE.Mesh(new THREE.PlaneGeometry(gW, gH, 8, 5), netMat);
+        backNet.position.set(0, gH / 2, side * gD);
+        const topNet = new THREE.Mesh(new THREE.PlaneGeometry(gW, gD, 8, 4), netMat);
+        topNet.rotation.x = Math.PI / 2;
+        topNet.position.set(0, gH, side * gD / 2);
+        const sideNetL = new THREE.Mesh(new THREE.PlaneGeometry(gD, gH, 4, 5), netMat);
+        sideNetL.rotation.y = Math.PI / 2;
+        sideNetL.position.set(-gW / 2, gH / 2, side * gD / 2);
+        const sideNetR = sideNetL.clone(); sideNetR.position.x = gW / 2;
+        goal.add(pL, pR, bar, backNet, topNet, sideNetL, sideNetR);
+        scene.add(goal);
+      });
+
+      // Saha çevresi alçak tel örgü (Doğu tarafında giriş kapısı açık)
+      const fPostMat2 = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4 });
+      const fMeshMat2 = new THREE.MeshBasicMaterial({ color: 0xcbd5e1, wireframe: true, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+      const fh = 1.9;
+      function addSoccerFence(x1, z1, x2, z2) {
+        const len = Math.hypot(x2 - x1, z2 - z1);
+        const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+        const ang = Math.atan2(x2 - x1, z2 - z1);
+        const pnl = new THREE.Mesh(new THREE.PlaneGeometry(len, fh, Math.max(2, Math.round(len)), 3), fMeshMat2);
+        pnl.position.set(mx, fh / 2 + 0.08, mz);
+        pnl.rotation.y = ang + Math.PI / 2;
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.09, 0.09), fPostMat2);
+        rail.position.set(mx, fh + 0.08, mz);
+        rail.rotation.y = ang + Math.PI / 2;
+        scene.add(pnl, rail);
+        const isX = Math.abs(x2 - x1) >= Math.abs(z2 - z1);
+        colliders.push({
+          minX: Math.min(x1, x2) - (isX ? 0.15 : 0.4),
+          maxX: Math.max(x1, x2) + (isX ? 0.15 : 0.4),
+          minZ: Math.min(z1, z2) - (isX ? 0.4 : 0.15),
+          maxZ: Math.max(z1, z2) + (isX ? 0.4 : 0.15)
+        });
+      }
+      const sx1 = fx - fw / 2 - 0.5, sx2 = fx + fw / 2 + 0.5;
+      const sz1 = fz - fd / 2 - 0.5, sz2 = fz + fd / 2 + 0.5;
+      addSoccerFence(sx1, sz1, sx2, sz1);         // Kuzey tel
+      addSoccerFence(sx1, sz2, sx2, sz2);         // Güney tel
+      addSoccerFence(sx1, sz1, sx1, sz2);         // Batı tel
+      addSoccerFence(sx2, sz1, sx2, fz - 1.7);    // Doğu üst tel
+      addSoccerFence(sx2, fz + 1.7, sx2, sz2);    // Doğu alt tel
+    }
+
+    // Ağaçlar (4 yanda doğal dağılım)
+    function addTree(x, z) {
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.36, 1.8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.9 })
+      );
+      trunk.position.set(x, 0.9, z);
+      trunk.castShadow = true;
+      const foliage1 = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(1.45, 0),
+        new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.8 })
+      );
+      foliage1.position.set(x, 2.55, z);
+      foliage1.castShadow = true;
+      const foliage2 = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(1.0, 0),
+        new THREE.MeshStandardMaterial({ color: 0x43a047, roughness: 0.8 })
+      );
+      foliage2.position.set(x + 0.4, 3.35, z - 0.25);
+      foliage2.castShadow = true;
+      scene.add(trunk, foliage1, foliage2);
+    }
+
+    [
+      [-6.5, -6.5], [6.5, -6.5], [-6.5, 6.5], [6.5, 6.5],
+      [-38, -38], [38, -38], [-38, 38], [38, 38],
+      [-45, -45], [45, -45], [-45, 45], [45, 45],
+      [-28, -46], [28, -46], [-28, 46], [28, 46],
+      [-46, -28], [-46, 28], [46, -28], [46, 28]
+    ].forEach(([x, z]) => addTree(x, z));
+
+    function addLamp(x, z) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 4.2, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      pole.position.set(x, 2.1, z);
+      pole.castShadow = true;
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      bulb.position.set(x, 4.3, z);
+      scene.add(pole, bulb);
+    }
+    [
+      [-5.2, -5.2], [5.2, -5.2], [-5.2, 5.2], [5.2, 5.2],
+      [-23, -23], [23, -23], [-23, 23], [23, 23]
+    ].forEach(([x, z]) => addLamp(x, z));
+
+    // Çevre yolunda hareket eden 4 gerçekçi araba (kapılar, tekerlekler, jantlar, aynalar, camlar)
+    const cars = [];
+    const carColors = [0xdc2626, 0x2563eb, 0xeab308, 0x059669];
+    const carPlates = ['01 MS 01', '01 MS 02', '01 MS 03', '01 MS 04'];
+    const carSpeed = 0.095; // ~20.2 birim/sn (oyuncu hızı: 11.5 birim/sn)
+    const lightMatFront = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const lightMatRear = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.25 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.15, transparent: true, opacity: 0.88 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+
+    function makePlateTex(txt) {
+      const cv = document.createElement('canvas');
+      cv.width = 128; cv.height = 36;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, 128, 36);
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(0, 0, 18, 36);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(1.5, 1.5, 125, 33);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 20px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, 72, 19);
+      const t = new THREE.CanvasTexture(cv);
+      t.needsUpdate = true;
+      return t;
+    }
+
+    carColors.forEach((col, i) => {
+      const car = new THREE.Group();
+      const paintMat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.35, roughness: 0.28 });
+
+      // Alt şasi & tamponlar
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.26, 3.16), trimMat);
+      chassis.position.y = 0.44;
+      chassis.castShadow = true;
+      car.add(chassis);
+
+      // Ana gövde
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.56, 3.04), paintMat);
+      body.position.y = 0.78;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      car.add(body);
+
+      // Üst kabin
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.58, 1.62), paintMat);
+      cabin.position.set(0, 1.32, -0.14);
+      cabin.castShadow = true;
+      car.add(cabin);
+
+      // Ön / arka camlar ve yan kapı camları
+      const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.52), glassMat);
+      frontGlass.position.set(0, 1.3, 0.74);
+      frontGlass.rotation.x = -0.34;
+      car.add(frontGlass);
+
+      const rearGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.5), glassMat);
+      rearGlass.position.set(0, 1.3, -0.99);
+      rearGlass.rotation.x = Math.PI + 0.32;
+      car.add(rearGlass);
+
+      [-0.75, 0.75].forEach(side => {
+        const sSign = Math.sign(side);
+        // Ön ve arka kapı camları
+        const fg = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.42), glassMat);
+        fg.position.set(side + sSign * 0.005, 1.3, 0.22);
+        fg.rotation.y = sSign * Math.PI / 2;
+        const rg = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.42), glassMat);
+        rg.position.set(side + sSign * 0.005, 1.3, -0.52);
+        rg.rotation.y = sSign * Math.PI / 2;
+        car.add(fg, rg);
+
+        // Kapı panelleri / çizgileri (ön & arka kapı)
+        const doorSeamCenter = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.56, 0.03), trimMat);
+        doorSeamCenter.position.set(sSign * 0.865, 0.78, -0.16);
+        const doorSeamFront = doorSeamCenter.clone(); doorSeamFront.position.z = 0.56;
+        const doorSeamRear = doorSeamCenter.clone(); doorSeamRear.position.z = -0.84;
+        car.add(doorSeamCenter, doorSeamFront, doorSeamRear);
+
+        // Kapı kolları
+        const h1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.2), chromeMat);
+        h1.position.set(sSign * 0.88, 0.89, 0.02);
+        const h2 = h1.clone(); h2.position.z = -0.66;
+        car.add(h1, h2);
+
+        // Yan dikiz aynaları
+        const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.14), paintMat);
+        mirror.position.set(sSign * 0.9, 1.12, 0.62);
+        car.add(mirror);
+      });
+
+      // Ön ızgara, tamponlar, farlar, stoplar & plaka
+      const grille = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.22, 0.06), trimMat);
+      grille.position.set(0, 0.64, 1.54);
+      car.add(grille);
+
+      [-0.56, 0.56].forEach(lx => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), lightMatFront);
+        hl.position.set(lx, 0.72, 1.53);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), lightMatRear);
+        tl.position.set(lx, 0.72, -1.53);
+        car.add(hl, tl);
+      });
+
+      const plateTex = makePlateTex(carPlates[i]);
+      const plateMat = new THREE.MeshBasicMaterial({ map: plateTex });
+      const plateF = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.16), plateMat);
+      plateF.position.set(0, 0.48, 1.6);
+      const plateR = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.16), plateMat);
+      plateR.position.set(0, 0.48, -1.6);
+      plateR.rotation.y = Math.PI;
+      car.add(plateF, plateR);
+
+      // 4 adet dönen tekerlek (lastik + alaşım jant)
+      const wheels = [];
+      [[-0.86, 0.95], [0.86, 0.95], [-0.86, -0.95], [0.86, -0.95]].forEach(([wx, wz]) => {
+        const wheelGroup = new THREE.Group();
+        wheelGroup.position.set(wx, 0.36, wz);
+
+        const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 18), tireMat);
+        tire.rotation.z = Math.PI / 2;
+        tire.castShadow = true;
+
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.26, 12), rimMat);
+        rim.rotation.z = Math.PI / 2;
+
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.06), trimMat);
+        wheelGroup.add(tire, rim, spoke);
+        car.add(wheelGroup);
+        wheels.push(wheelGroup);
+      });
+
+      car.scale.set(1.32, 1.32, 1.32);
+      car.userData = { progress: i / carColors.length, speed: carSpeed, wheels };
+      scene.add(car);
+      cars.push(car);
+    });
+
+    // Yumuşak virajlı çevre yolu (köşelerde anlık 90° dönmeyi önler)
+    function getRingRoadPos(u) {
+      const R = ringRadius;
+      const cr = 4.5; // viraj yarıçapı
+      const straightLen = 2 * (R - cr);
+      const arcLen = (Math.PI / 2) * cr;
+      const segLen = straightLen + arcLen;
+      const totalLen = 4 * segLen;
+
+      let dist = (((u % 1) + 1) % 1) * totalLen;
+      const seg = Math.floor(dist / segLen);
+      const s = dist - seg * segLen;
+
+      const c = R - cr;
+      if (s < straightLen) {
+        const k = s - c;
+        if (seg === 0) return { x: k, z: -R, angle: Math.PI / 2 };        // Kuzey (+x)
+        if (seg === 1) return { x: R, z: k, angle: 0 };                   // Doğu (+z)
+        if (seg === 2) return { x: -k, z: R, angle: -Math.PI / 2 };       // Güney (-x)
+        return { x: -R, z: -k, angle: Math.PI };                          // Batı (-z)
+      } else {
+        const a = (s - straightLen) / cr; // 0 .. π/2
+        if (seg === 0) {
+          // Kuzey-Doğu köşesi
+          const cx = c, cz = -c;
+          const x = cx + Math.sin(a) * cr;
+          const z = cz - Math.cos(a) * cr;
+          return { x, z, angle: Math.PI / 2 - a };
+        }
+        if (seg === 1) {
+          // Güney-Doğu köşesi
+          const cx = c, cz = c;
+          const x = cx + Math.cos(a) * cr;
+          const z = cz + Math.sin(a) * cr;
+          return { x, z, angle: -a };
+        }
+        if (seg === 2) {
+          // Güney-Batı köşesi
+          const cx = -c, cz = c;
+          const x = cx - Math.sin(a) * cr;
+          const z = cz + Math.cos(a) * cr;
+          return { x, z, angle: -Math.PI / 2 - a };
+        }
+        // Kuzey-Batı köşesi
+        const cx = -c, cz = -c;
+        const x = cx - Math.cos(a) * cr;
+        const z = cz - Math.sin(a) * cr;
+        return { x, z, angle: Math.PI - a };
+      }
+    }
+
+    // =========================================================================
+    // 6. OYUNCU KARAKTERİ (Gerçekçi Oranlı 3D Model)
+    // =========================================================================
+    const player = new THREE.Group();
+    player.position.set(0, 0, 9);
+
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2c6a0, roughness: 0.55 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.8 });
+    const jacketMat = new THREE.MeshStandardMaterial({ color: 0x3730a3, roughness: 0.6 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5 });
+
+    // Gövde (ceket + gömlek yakası + kravat)
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.05, 0.46), jacketMat);
+    torso.position.y = 1.42;
+    torso.castShadow = true;
+    player.add(torso);
+
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.48), shirtMat);
+    collar.position.set(0, 1.82, 0.01);
+    player.add(collar);
+
+    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.55, 0.05), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+    tie.position.set(0, 1.56, 0.24);
+    player.add(tie);
+
+    // Boyun & Baş + Saç + Kulak + Burun (1. şahısta görüşü kapatmaması için gizlenir; gövde görünür)
+    const headGroup = new THREE.Group();
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.2, 10), skinMat);
+    neck.position.y = 2.0;
+    headGroup.add(neck);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 18), skinMat);
+    head.position.y = 2.34;
+    head.castShadow = true;
+    headGroup.add(head);
+
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.385, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    hair.position.set(0, 2.37, -0.03);
+    headGroup.add(hair);
+
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.1), skinMat);
+    nose.position.set(0, 2.32, 0.36);
+    headGroup.add(nose);
+
+    [-0.36, 0.36].forEach(ex => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), skinMat);
+      ear.position.set(ex, 2.34, 0);
+      headGroup.add(ear);
+    });
+
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeMat);
+    const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeMat);
+    eyeL.position.set(-0.12, 2.38, 0.32);
+    eyeR.position.set(0.12, 2.38, 0.32);
+    headGroup.add(eyeL, eyeR);
+    headGroup.visible = false;
+    player.add(headGroup);
+
+    // Bacaklar & Ayakkabılar
+    const legL = new THREE.Group();
+    legL.position.set(-0.2, 0.88, 0);
+    const legLMesh = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.78, 0.32), pantsMat);
+    legLMesh.position.y = -0.39;
+    legLMesh.castShadow = true;
+    const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.16, 0.44), shoeMat);
+    shoeL.position.set(0, -0.82, 0.06);
+    legL.add(legLMesh, shoeL);
+
+    const legR = legL.clone();
+    legR.position.x = 0.2;
+    player.add(legL, legR);
+
+    // Kollar & Eller
+    const armL = new THREE.Group();
+    armL.position.set(-0.55, 1.82, 0);
+    const armLMesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.74, 0.26), jacketMat);
+    armLMesh.position.y = -0.37;
+    armLMesh.castShadow = true;
+    const handL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), skinMat);
+    handL.position.y = -0.78;
+    armL.add(armLMesh, handL);
+
+    const armR = armL.clone();
+    armR.position.x = 0.55;
+    player.add(armL, armR);
+
+    scene.add(player);
+
+    // =========================================================================
+    // 7. KONTROLLER, KAMERA VE HAREKET
+    // =========================================================================
+    const keys = {};
+    let camYaw = 0;
+    let camPitch = -0.04;
+    let lastFreeMouseX = null;
+    let lastFreeMouseY = null;
+
+    // Araba çarpışma düşme/kalkma durumu
+    let knockdownPhase = 'none'; // 'none' | 'falling' | 'down' | 'rising'
+    let knockdownTimer = 0;
+    let knockdownCooldown = 0;
+    let fallTilt = 0;
+    const knockdownVel = { x: 0, z: 0 };
+    const knockdownToast = document.getElementById('knockdown-toast');
+
+    function startKnockdown(dx, dz, carAngle) {
+      if (knockdownPhase !== 'none' || knockdownCooldown > 0) return;
+      // Arabanın gidiş yönüne dik olarak yoldan tamamen kenara it (döngüyü önler)
+      const fwdX = Math.sin(carAngle);
+      const fwdZ = Math.cos(carAngle);
+      // İki dik yön: (-fwdZ, fwdX) ve (fwdZ, -fwdX)
+      const dot = dx * (-fwdZ) + dz * fwdX;
+      const sideSign = dot >= 0 ? 1 : -1;
+      knockdownVel.x = -fwdZ * sideSign;
+      knockdownVel.z = fwdX * sideSign;
+      knockdownPhase = 'falling';
+      knockdownTimer = 0;
+      if (knockdownToast) knockdownToast.classList.remove('hidden');
+    }
+
+    function updateCursorState() {
+      if (modalOpen) {
+        renderer.domElement.classList.remove('hide-cursor');
+      } else {
+        renderer.domElement.classList.add('hide-cursor');
+      }
+    }
+    updateCursorState();
+
+    function lockPointerIfPossible() {
+      if (modalOpen) return;
+      if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
+        try { renderer.domElement.requestPointerLock(); } catch (_) {}
+      }
+    }
+
+    // =========================================================================
+    // 7B. 3D BİNA İÇİ OFİSİ, SORUMLU NPC & SORU-CEVAP VERİLERİ
+    // =========================================================================
+    const PROFESSION_QA = {
+      police: [
+        {
+          q: 'Günlük olarak hangi görevleri yapıyorsunuz?',
+          a: 'Devriye gezer, acil ihbarlara (112) müdahale eder, olay yeri güvenliğini sağlar, delilleri korur ve vatandaşların huzur ile güvenliği için rapor düzenleriz.'
+        },
+        {
+          q: 'Bu meslek için hangi beceriler ve eğitim gerekiyor?',
+          a: 'Polis Meslek Yüksekokulu veya Polis Akademisi eğitimi alınır. Soğukkanlılık, hızlı ve doğru karar verme, iletişim becerisi, hukuk bilgisi ve ekip çalışması şarttır.'
+        },
+        {
+          q: 'İşinizin en zor yanı nedir?',
+          a: 'Düzensiz ve gece vardiyalarında çalışmak, stresli veya riskli anlarda duygulara kapılmadan sakin ve adil davranabilmektir.'
+        },
+        {
+          q: 'Polis olmak isteyenlere ne tavsiye edersiniz?',
+          a: 'Spor ve fiziksel dayanıklılığa önem verin, adalet duygusunu ve sabrınızı geliştirin; teknoloji ve analiz becerileri günümüzde suçla mücadelede çok büyük avantaj sağlar.'
+        }
+      ],
+      hospital: [
+        {
+          q: 'Bir gününüz hastanede nasıl geçiyor?',
+          a: 'Sabah nöbet devri ve hasta vizitleriyle başlarız. Poliklinikte veya acil serviste hastaları muayene eder, tahlil ve görüntüleme sonuçlarını değerlendirip tedavi planı oluştururuz.'
+        },
+        {
+          q: 'Doktor olmak için hangi eğitim ve özellikler gerekir?',
+          a: '6 yıllık Tıp Fakültesi eğitimi ve ardından isteğe göre uzmanlık eğitimi (TUS) gerekir. Sabır, empati, dikkat, sürekli öğrenme isteği ve stres altında çalışabilme çok önemlidir.'
+        },
+        {
+          q: 'Mesleğinizin en zorlayıcı tarafı nedir?',
+          a: 'Uzun nöbet saatleri ve kritik anlarda saniyeler içinde doğru teşhis koyma sorumluluğu oldukça zordur; ancak bir hastanın iyileştiğini görmek tüm yorgunluğa değer.'
+        },
+        {
+          q: 'Tıp alanı düşünen gençlere öneriniz nedir?',
+          a: 'Fen bilimlerini özellikle biyoloji ve kimyayı sevin, insanlara yardım etmekten mutluluk duyun ve hayat boyu okumaya, yeni tedavileri takip etmeye hazır olun.'
+        }
+      ],
+      fire: [
+        {
+          q: 'İtfaiyeciler sadece yangın mı söndürür?',
+          a: 'Hayır! Trafik kazalarında sıkışanları kurtarma, sel ve deprem gibi afetlerde arama-kurtarma, yüksekte mahsur kalanları tahliye etme ve hayvan kurtarma da başlıca görevlerimizdir.'
+        },
+        {
+          q: 'İtfaiyeci olmak için neler gerekir?',
+          a: 'Yüksek fiziksel kondisyon, yüzme ve tırmanma becerisi, takım ruhu ve soğukkanlılık gerekir. Yangın türlerini (katı, sıvı, gaz, elektrik) ve ilk yardımı iyi bilmek şarttır.'
+        },
+        {
+          q: 'En büyük risk ve zorluk nedir?',
+          a: 'Yoğun duman, aşırı sıcaklık, çökme tehlikesi ve belirsiz ortamlar büyük risk taşır. Bu yüzden koruyucu ekipmanımızı eksiksiz kuşanır ve birbirimizden hiç ayrılmayız.'
+        },
+        {
+          q: 'Günlük hayatta vatandaşlara ne önerirsiniz?',
+          a: 'Mutfakta kızgın yağa asla su dökmeyin, prizleri aşırı yüklemeyin ve evinizde mutlaka çalışır durumda duman dedektörü ile yangın söndürme tüpü bulundurun.'
+        }
+      ],
+      arch: [
+        {
+          q: 'Mimarlık ofisinde bir proje nasıl başlar?',
+          a: 'Önce arsanın konumu, güneş ışığı, rüzgar yönü ve zemin etüdü incelenir. Ardından kullanıcı ihtiyaçlarına göre eskizler, 3D modeller ve teknik uygulama çizimleri hazırlanır.'
+        },
+        {
+          q: 'Mimar olmak için hangi yetenekler önemlidir?',
+          a: 'Üniversitede 4 yıllık Mimarlık eğitimi alınır. Üç boyutlu düşünme, estetik bakış, matematik/geometri temeli, CAD/BIM yazılımları ve mühendislerle uyumlu iletişim gerekir.'
+        },
+        {
+          q: 'Tasarım yaparken en çok neye dikkat edersiniz?',
+          a: 'İlk önceliğimiz her zaman can güvenliği ve deprem dayanıklılığıdır. Sonra enerji verimliliği, engelsiz erişim, doğal ışık ve yaşanabilir estetik alanlar gelir.'
+        },
+        {
+          q: 'Geleceğin mimarlarına ne tavsiye edersiniz?',
+          a: 'Bol bol gözlem yapın, farklı şehirleri ve yapıları inceleyin. Sadece güzel çizimler değil, sürdürülebilir ve doğaya duyarlı yapılar tasarlamaya odaklanın.'
+        }
+      ],
+      tech: [
+        {
+          q: 'Teknoloji merkezinde neler geliştiriyorsunuz?',
+          a: 'Şehir altyapısını yöneten yazılımlar, trafik ve enerji sensör ağları, mobil uygulamalar ve siber güvenlik sistemleri geliştirip kesintisiz çalışmasını sağlıyoruz.'
+        },
+        {
+          q: 'Yazılım mühendisi olmak için neler bilmeliyiz?',
+          a: 'Algoritmik düşünme, problem çözme, en az bir programlama dili (Python, JavaScript, C# vb.), veri tabanları ve takım çalışması araçlarını (Git gibi) bilmek temel taşlardır.'
+        },
+        {
+          q: 'İşinizin en zor yanı nedir?',
+          a: 'Teknoloji çok hızlı değişiyor; sürekli yeni diller ve güvenlik açıkları ortaya çıkıyor. Ayrıca karmaşık bir hatayı (bug) bulup düzeltmek bazen saatler sürebiliyor.'
+        },
+        {
+          q: 'Başlamak isteyenlere ilk öneriniz nedir?',
+          a: 'Küçük projeler yaparak öğrenin! Basit bir oyun, web sitesi veya otomasyon aracı yazın. Hata yapmaktan korkmayın; en iyi yazılımcılar hata çözerken gelişir.'
+        }
+      ],
+      school: [
+        {
+          q: 'Bir öğretmenin günlük sorumlulukları nelerdir?',
+          a: 'Sadece ders anlatmak değil; ders planı hazırlamak, öğrencilerin merakını uyandıracak deney ve etkinlikler tasarlamak, bireysel gelişimlerini takip edip rehberlik etmektir.'
+        },
+        {
+          q: 'İyi bir öğretmen hangi özelliklere sahip olmalı?',
+          a: 'Güçlü sabır, açık ve anlaşılır iletişim, empati, adalet duygusu ve bilginin güncel halini paylaşma heyecanı olmazsa olmazdır.'
+        },
+        {
+          q: 'Sınıfta karşılaştığınız en zor durum nedir?',
+          a: 'Her öğrencinin öğrenme hızı ve ilgisi farklıdır. Aynı konuyu herkesin anlayabileceği ve sıkılmayacağı şekilde çeşitlendirmek büyük emek ve yaratıcılık ister.'
+        },
+        {
+          q: 'Öğretmenlik düşünenlere mesajınız nedir?',
+          a: 'Bir insanın hayatına dokunmak ve "artık anladım!" ışıltısını görmek dünyadaki en değerli duygulardan biridir. Okumayı ve anlatmayı seviyorsanız harika bir meslektir.'
+        }
+      ],
+      vet: [
+        {
+          q: 'Veteriner kliniğinde bir gün nasıl geçer?',
+          a: 'Kedi, köpek ve diğer hayvanların rutin muayenelerini yapar, aşı takvimlerini uygular, röntgen/kan tahlili değerlendirir ve gerektiğinde ameliyat veya acil müdahale gerçekleştiririz.'
+        },
+        {
+          q: 'Veteriner hekim olmak için neler gerekir?',
+          a: '5 yıllık Veteriner Fakültesi eğitimi alınır. Hayvan sevgisinin yanında güçlü biyoloji bilgisi, sabır, dikkat ve stresli durumlarda sakin kalabilme becerisi şarttır.'
+        },
+        {
+          q: 'Mesleğinizin en zor yanı nedir?',
+          a: 'Hastalarımız konuşamadığı için nerelerinin ağrıdığını söyleyemezler. Vücut dilini, davranış değişimlerini ve tahlil bulgularını çok dikkatli okuyarak teşhis koymamız gerekir.'
+        },
+        {
+          q: 'Evcil hayvan sahiplerine altın tavsiyeniz?',
+          a: 'Düzenli aşı ve parazit kontrollerini aksatmayın, sıcak havalarda temiz suya erişimlerini sağlayın ve hayvanları yalnızca hastalandıklarında değil yılda en az bir kez kontrole getirin.'
+        }
+      ],
+      chef: [
+        {
+          q: 'Profesyonel bir mutfakta düzen nasıl sağlanır?',
+          a: 'Her şefin kendi istasyonu vardır (sıcak, soğuk, sos, tatlı). Servisten önce tüm malzemeler "mise en place" denilen ön hazırlıkla ölçülüp hazırlanır ve hijyen kuralları titizlikle uygulanır.'
+        },
+        {
+          q: 'Aşçılık ve gastronomi için hangi beceriler şart?',
+          a: 'Lezzet ve koku duyusu, hız, zaman yönetimi, bıçak teknikleri, gıda güvenliği bilgisi ve yoğun servis temposunda ekip arkadaşlarıyla uyumlu çalışabilmektir.'
+        },
+        {
+          q: 'Mutfağın en zor tarafı nedir?',
+          a: 'Uzun süre ayakta ve yüksek sıcaklıkta çalışmak, ayrıca yoğun saatlerde aynı kalite ve sunumu saniyeler içinde koruyabilmektir.'
+        },
+        {
+          q: 'Mutfakla ilgilenenlere öneriniz nedir?',
+          a: 'Evde basit tariflerle başlayıp malzemeleri tanıyın, çapraz bulaşmayı önleme ve temiz çalışma alışkanlığını baştan kazanın; mutfakta disiplin en az lezzet kadar önemlidir.'
+        }
+      ]
+    };
+
+    const INTERIOR_ORIGIN = { x: 0, z: 400 };
+    const interiorGroup = new THREE.Group();
+    interiorGroup.position.set(INTERIOR_ORIGIN.x, 0, INTERIOR_ORIGIN.z);
+    scene.add(interiorGroup);
+
+    // Zemin seramik dokusu
+    const tileCanvas = document.createElement('canvas');
+    tileCanvas.width = 256; tileCanvas.height = 256;
+    const tctx = tileCanvas.getContext('2d');
+    tctx.fillStyle = '#f1f5f9';
+    tctx.fillRect(0, 0, 256, 256);
+    tctx.fillStyle = '#e2e8f0';
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 4; x++) {
+        if ((x + y) % 2 === 0) tctx.fillRect(x * 64, y * 64, 64, 64);
+      }
+    }
+    tctx.strokeStyle = '#cbd5e1';
+    tctx.lineWidth = 2;
+    for (let i = 0; i <= 4; i++) {
+      tctx.beginPath(); tctx.moveTo(i * 64, 0); tctx.lineTo(i * 64, 256); tctx.stroke();
+      tctx.beginPath(); tctx.moveTo(0, i * 64); tctx.lineTo(256, i * 64); tctx.stroke();
+    }
+    const tileTex = new THREE.CanvasTexture(tileCanvas);
+    tileTex.wrapS = THREE.RepeatWrapping;
+    tileTex.wrapT = THREE.RepeatWrapping;
+    tileTex.repeat.set(3, 3);
+
+    const iFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 12),
+      new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.45, metalness: 0.05 })
+    );
+    iFloor.rotation.x = -Math.PI / 2;
+    iFloor.receiveShadow = true;
+    interiorGroup.add(iFloor);
+
+    // Tavan
+    const iCeiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 12),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 })
+    );
+    iCeiling.rotation.x = Math.PI / 2;
+    iCeiling.position.y = 5.2;
+    interiorGroup.add(iCeiling);
+
+    // Tavan LED panelleri
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    [-2.5, 2.5].forEach(lx => {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.9), lampMat);
+      panel.position.set(lx, 5.14, -1.2);
+      interiorGroup.add(panel);
+      const panel2 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.9), lampMat);
+      panel2.position.set(lx, 5.14, 2.6);
+      interiorGroup.add(panel2);
+    });
+
+    const interiorLight = new THREE.PointLight(0xfffaf0, 0.95, 26);
+    interiorLight.position.set(0, 4.4, 0.5);
+    interiorGroup.add(interiorLight);
+
+    // Duvarlar
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+    const accentBandMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 });
+
+    const wallBack = new THREE.Mesh(new THREE.BoxGeometry(12, 5.2, 0.25), wallMat);
+    wallBack.position.set(0, 2.6, -6);
+    interiorGroup.add(wallBack);
+
+    const wallFront = new THREE.Mesh(new THREE.BoxGeometry(12, 5.2, 0.25), wallMat);
+    wallFront.position.set(0, 2.6, 6);
+    interiorGroup.add(wallFront);
+
+    const wallLeft = new THREE.Mesh(new THREE.BoxGeometry(0.25, 5.2, 12), wallMat);
+    wallLeft.position.set(-6, 2.6, 0);
+    interiorGroup.add(wallLeft);
+
+    const wallRight = new THREE.Mesh(new THREE.BoxGeometry(0.25, 5.2, 12), wallMat);
+    wallRight.position.set(6, 2.6, 0);
+    interiorGroup.add(wallRight);
+
+    // Meslek renginde dekoratif duvar şeridi
+    const bandBack = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.5, 0.06), accentBandMat);
+    bandBack.position.set(0, 1.05, -5.86);
+    interiorGroup.add(bandBack);
+    const bandLeft = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 11.8), accentBandMat);
+    bandLeft.position.set(-5.86, 1.05, 0);
+    interiorGroup.add(bandLeft);
+    const bandRight = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 11.8), accentBandMat);
+    bandRight.position.set(5.86, 1.05, 0);
+    interiorGroup.add(bandRight);
+
+    // Arka duvar dinamik meslek tabelası
+    const interiorSignCanvas = document.createElement('canvas');
+    interiorSignCanvas.width = 512; interiorSignCanvas.height = 160;
+    const interiorSctx = interiorSignCanvas.getContext('2d');
+    const interiorSignTex = new THREE.CanvasTexture(interiorSignCanvas);
+    const signBoard = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.6, 1.75),
+      new THREE.MeshBasicMaterial({ map: interiorSignTex })
+    );
+    signBoard.position.set(0, 3.65, -5.84);
+    interiorGroup.add(signBoard);
+
+    function updateInteriorTheme(prof) {
+      accentBandMat.color.set(prof.color);
+      npcUniformMat.color.set(prof.color);
+      interiorMarker.material.color.set(prof.color);
+
+      interiorSctx.fillStyle = '#0f172a';
+      interiorSctx.fillRect(0, 0, 512, 160);
+      interiorSctx.fillStyle = prof.color;
+      interiorSctx.fillRect(0, 0, 512, 14);
+      interiorSctx.fillRect(0, 146, 512, 14);
+      interiorSctx.fillStyle = '#ffffff';
+      interiorSctx.font = 'bold 38px Inter, Arial, sans-serif';
+      interiorSctx.textAlign = 'center';
+      interiorSctx.textBaseline = 'middle';
+      interiorSctx.fillText(`${prof.icon} ${prof.name}`, 256, 66);
+      interiorSctx.fillStyle = '#cbd5e1';
+      interiorSctx.font = '600 22px Inter, Arial, sans-serif';
+      interiorSctx.fillText(`Sorumlu: ${prof.npcName}`, 256, 114);
+      interiorSignTex.needsUpdate = true;
+    }
+
+    // Çalışma masası
+    const deskWoodMat = new THREE.MeshStandardMaterial({ color: 0x7c5a3b, roughness: 0.55 });
+    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, 1.25), deskWoodMat);
+    deskTop.position.set(0, 1.0, -2.2);
+    deskTop.castShadow = true;
+    deskTop.receiveShadow = true;
+    interiorGroup.add(deskTop);
+    const deskFront = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.96, 0.1), new THREE.MeshStandardMaterial({ color: 0x5f432b, roughness: 0.7 }));
+    deskFront.position.set(0, 0.48, -1.65);
+    interiorGroup.add(deskFront);
+    [[-1.7, -2.2], [1.7, -2.2]].forEach(([dx, dz]) => {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.96, 1.15), deskWoodMat);
+      side.position.set(dx, 0.48, dz);
+      interiorGroup.add(side);
+    });
+    // Masa üstü dizüstü bilgisayar ve dosya
+    const laptopBase = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 0.44), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.3 }));
+    laptopBase.position.set(-0.65, 1.09, -2.15);
+    interiorGroup.add(laptopBase);
+    const laptopScreen = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.03), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+    laptopScreen.position.set(-0.65, 1.28, -2.35);
+    laptopScreen.rotation.x = -0.18;
+    interiorGroup.add(laptopScreen);
+    const folder = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.36), new THREE.MeshStandardMaterial({ color: 0xfde68a }));
+    folder.position.set(0.85, 1.1, -2.05);
+    folder.rotation.y = 0.22;
+    interiorGroup.add(folder);
+
+    // Dekoratif köşe saksıları
+    [[-4.7, -4.6], [4.7, -4.6]].forEach(([px, pz]) => {
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.28, 0.65, 12), new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.8 }));
+      pot.position.set(px, 0.325, pz);
+      interiorGroup.add(pot);
+      const plant = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 }));
+      plant.position.set(px, 1.1, pz);
+      interiorGroup.add(plant);
+    });
+
+    // Yan duvar çerçeveleri
+    [[-5.83, 2.75, -1.5, Math.PI / 2], [5.83, 2.75, -1.5, -Math.PI / 2]].forEach(([fx, fy, fz, ry]) => {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.3, 0.08), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      frame.position.set(fx, fy, fz);
+      frame.rotation.y = ry;
+      interiorGroup.add(frame);
+      const pic = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.05), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+      pic.position.set(fx + (ry > 0 ? 0.045 : -0.045), fy, fz);
+      pic.rotation.y = ry;
+      interiorGroup.add(pic);
+    });
+
+    // Sorumlu Kişi (NPC)
+    const interiorNpc = new THREE.Group();
+    interiorNpc.position.set(0, 0, -3.35);
+    interiorGroup.add(interiorNpc);
+
+    const npcUniformMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.6 });
+    const npcSkinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 });
+    const npcPantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+
+    const nLegL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.85, 0.26), npcPantsMat);
+    nLegL.position.set(-0.18, 0.425, 0);
+    interiorNpc.add(nLegL);
+    const nLegR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.85, 0.26), npcPantsMat);
+    nLegR.position.set(0.18, 0.425, 0);
+    interiorNpc.add(nLegR);
+
+    const nTorso = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.92, 0.42), npcUniformMat);
+    nTorso.position.set(0, 1.32, 0);
+    interiorNpc.add(nTorso);
+
+    const nArmL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.2), npcUniformMat);
+    nArmL.position.set(-0.5, 1.28, 0);
+    interiorNpc.add(nArmL);
+    const nArmR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.2), npcUniformMat);
+    nArmR.position.set(0.5, 1.28, 0);
+    interiorNpc.add(nArmR);
+
+    const nHead = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 16), npcSkinMat);
+    nHead.position.set(0, 2.12, 0);
+    interiorNpc.add(nHead);
+    const nHair = new THREE.Mesh(new THREE.SphereGeometry(0.33, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.MeshStandardMaterial({ color: 0x3b2f2f }));
+    nHair.position.set(0, 2.16, -0.03);
+    interiorNpc.add(nHair);
+    [-0.1, 0.1].forEach(ex => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+      eye.position.set(ex, 2.14, 0.29);
+      interiorNpc.add(eye);
+    });
+
+    const interiorMarker = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.22, 0),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb, emissive: 0x1e293b, emissiveIntensity: 0.25 })
+    );
+    interiorMarker.position.set(0, 3.2, -3.35);
+    interiorGroup.add(interiorMarker);
+
+    // Güney Çıkış Kapısı & Yeşil Paspas
+    const exitFrame = new THREE.Mesh(new THREE.BoxGeometry(2.1, 3.2, 0.18), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+    exitFrame.position.set(0, 1.6, 5.84);
+    interiorGroup.add(exitFrame);
+    const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.95, 0.12), new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.6 }));
+    exitDoor.position.set(0, 1.48, 5.8);
+    interiorGroup.add(exitDoor);
+    const exitHandle = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.8, roughness: 0.2 }));
+    exitHandle.position.set(-0.62, 1.38, 5.7);
+    interiorGroup.add(exitHandle);
+
+    const exitSignCanvas = document.createElement('canvas');
+    exitSignCanvas.width = 256; exitSignCanvas.height = 80;
+    const ectx = exitSignCanvas.getContext('2d');
+    ectx.fillStyle = '#059669';
+    ectx.fillRect(0, 0, 256, 80);
+    ectx.fillStyle = '#ffffff';
+    ectx.font = 'bold 34px Inter, Arial, sans-serif';
+    ectx.textAlign = 'center';
+    ectx.textBaseline = 'middle';
+    ectx.fillText('ÇIKIŞ (E)', 128, 42);
+    const exitSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.6, 0.5),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(exitSignCanvas) })
+    );
+    exitSign.position.set(0, 3.55, 5.76);
+    exitSign.rotation.y = Math.PI;
+    interiorGroup.add(exitSign);
+
+    const exitMat = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.4, 1.3),
+      new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35 })
+    );
+    exitMat.rotation.x = -Math.PI / 2;
+    exitMat.position.set(0, 0.02, 4.95);
+    interiorGroup.add(exitMat);
+
+    // İç mekan durum değişkenleri
+    let insideProfession = null;
+    let savedCityState = null;
+    let interiorTarget = null;
+    const askedQuestions = {}; // { [profId]: Set<number> }
+
+    function enterBuilding(prof) {
+      if (insideProfession) return;
+      savedCityState = {
+        x: player.position.x,
+        z: player.position.z,
+        yaw: camYaw,
+        pitch: camPitch
+      };
+      insideProfession = prof;
+      interiorTarget = null;
+      knockdownPhase = 'none';
+      knockdownTimer = 0;
+      fallTilt = 0;
+      player.rotation.x = 0;
+      if (knockdownToast) knockdownToast.classList.add('hidden');
+
+      updateInteriorTheme(prof);
+      player.position.set(INTERIOR_ORIGIN.x, 0, INTERIOR_ORIGIN.z + 3.9);
+      camYaw = 0;
+      camPitch = -0.05;
+
+      const exitBtn = document.getElementById('exit-building-btn');
+      if (exitBtn) exitBtn.classList.remove('hidden');
+      const mmWrap = document.getElementById('minimap-panel');
+      if (mmWrap) mmWrap.classList.add('opacity-60');
+      promptEl.classList.add('hidden');
+      touchEnterBtn.classList.add('hidden');
+    }
+
+    function exitBuilding() {
+      if (!insideProfession) return;
+      const doneAll = completedSet.size === PROFESSIONS.length;
+      if (modalOpen) closeMissionModal();
+      insideProfession = null;
+      interiorTarget = null;
+      if (savedCityState) {
+        player.position.set(savedCityState.x, 0, savedCityState.z);
+        camYaw = savedCityState.yaw;
+        camPitch = savedCityState.pitch;
+      }
+      const exitBtn = document.getElementById('exit-building-btn');
+      if (exitBtn) exitBtn.classList.add('hidden');
+      const mmWrap = document.getElementById('minimap-panel');
+      if (mmWrap) mmWrap.classList.remove('opacity-60');
+      promptEl.classList.add('hidden');
+      touchEnterBtn.classList.add('hidden');
+      if (doneAll && !celebrationModal.dataset.shown) {
+        celebrationModal.dataset.shown = '1';
+        celebrationModal.classList.remove('hidden');
+      }
+    }
+
+    function triggerInteract() {
+      if (modalOpen || knockdownPhase !== 'none') return;
+      if (insideProfession) {
+        if (interiorTarget === 'npc') {
+          openMissionModal(insideProfession);
+        } else if (interiorTarget === 'exit') {
+          exitBuilding();
+        }
+      } else if (nearbyProfession) {
+        enterBuilding(nearbyProfession);
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (e.code === 'KeyE') {
+        triggerInteract();
+      }
+      if (e.code === 'Escape') {
+        if (modalOpen) {
+          closeMissionModal();
+        } else if (insideProfession) {
+          exitBuilding();
+        }
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    renderer.domElement.addEventListener('click', () => {
+      if (!modalOpen) lockPointerIfPossible();
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (modalOpen) return;
+      let dx = 0, dy = 0;
+      if (document.pointerLockElement === renderer.domElement) {
+        dx = e.movementX || 0;
+        dy = e.movementY || 0;
+      } else {
+        if (lastFreeMouseX !== null) dx = e.clientX - lastFreeMouseX;
+        if (lastFreeMouseY !== null) dy = e.clientY - lastFreeMouseY;
+        lastFreeMouseX = e.clientX;
+        lastFreeMouseY = e.clientY;
+      }
+      camYaw -= dx * 0.0045;
+      const maxPitch = Math.PI / 2 - 0.06;
+      camPitch = Math.max(-maxPitch, Math.min(maxPitch, camPitch - dy * 0.004));
+    });
+    document.addEventListener('mouseleave', () => { lastFreeMouseX = null; lastFreeMouseY = null; });
+    document.addEventListener('pointerlockchange', updateCursorState);
+
+    // Dokunmatik yön butonları
+    document.querySelectorAll('.touch-btn').forEach(btn => {
+      const code = btn.dataset.key;
+      btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[code] = true; }, { passive: false });
+      btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[code] = false; }, { passive: false });
+      btn.addEventListener('touchcancel', () => { keys[code] = false; });
+    });
+
+    function checkStaticCollision(nx, nz) {
+      if (insideProfession) {
+        if (nx < INTERIOR_ORIGIN.x - 5.2 || nx > INTERIOR_ORIGIN.x + 5.2 || nz < INTERIOR_ORIGIN.z - 5.1 || nz > INTERIOR_ORIGIN.z + 5.15) {
+          return true;
+        }
+        // Masa çarpışması
+        if (nx > INTERIOR_ORIGIN.x - 2.35 && nx < INTERIOR_ORIGIN.x + 2.35 && nz > INTERIOR_ORIGIN.z - 3.1 && nz < INTERIOR_ORIGIN.z - 1.15) {
+          return true;
+        }
+        return false;
+      }
+      if (Math.abs(nx) > cityHalf - 1.5 || Math.abs(nz) > cityHalf - 1.5) return true;
+      for (const c of colliders) {
+        if (nx > c.minX && nx < c.maxX && nz > c.minZ && nz < c.maxZ) return true;
+      }
+      return false;
+    }
+
+    function checkCollision(nx, nz) {
+      if (checkStaticCollision(nx, nz)) return true;
+      if (insideProfession) return false;
+      // Arabalarla çarpışma kontrolü (içlerinden geçmeyi engeller)
+      for (const car of cars) {
+        const movingAlongX = Math.abs(Math.sin(car.rotation.y)) > 0.5;
+        const halfX = movingAlongX ? 2.0 + 0.55 : 1.12 + 0.55;
+        const halfZ = movingAlongX ? 1.12 + 0.55 : 2.0 + 0.55;
+        if (Math.abs(nx - car.position.x) < halfX && Math.abs(nz - car.position.z) < halfZ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // =========================================================================
+    // 8. UI: GÖREV TAKİPÇİSİ, DİNAMİK MİNİ HARİTA & SORU-CEVAP MODAL
+    // =========================================================================
+    const trackerList = document.getElementById('tracker-list');
+    const progressBadge = document.getElementById('progress-badge');
+    const promptEl = document.getElementById('interact-prompt');
+    const promptTitle = document.getElementById('prompt-title');
+    const promptSubtitle = document.getElementById('prompt-subtitle');
+    const touchEnterBtn = document.getElementById('touch-enter');
+    const exitBuildingBtn = document.getElementById('exit-building-btn');
+    const missionModal = document.getElementById('mission-modal');
+    const modalHeader = document.getElementById('modal-header');
+    const modalIcon = document.getElementById('modal-icon');
+    const modalTitle = document.getElementById('modal-title');
+    const modalSubtitle = document.getElementById('modal-subtitle');
+    const modalBody = document.getElementById('modal-body');
+    const modalActionBtn = document.getElementById('modal-action-btn');
+    const celebrationModal = document.getElementById('celebration-modal');
+    const mmBuildings = document.getElementById('mm-buildings');
+
+    // Mini harita binalarını dinamik oluştur
+    mmBuildings.innerHTML = PROFESSIONS.map(p => {
+      const lx = ((p.pos.x + cityHalf) / (cityHalf * 2)) * 100;
+      const lz = ((p.pos.z + cityHalf) / (cityHalf * 2)) * 100;
+      return `<div id="mm-${p.id}" title="${p.name}" class="absolute w-3 h-3 rounded-[3px] border border-white shadow" style="left:${lx}%; top:${lz}%; background:${p.color}; transform:translate(-50%,-50%);"></div>`;
+    }).join('');
+
+    promptEl.addEventListener('click', triggerInteract);
+    touchEnterBtn.addEventListener('click', triggerInteract);
+    if (exitBuildingBtn) exitBuildingBtn.addEventListener('click', exitBuilding);
+
+    function renderTracker() {
+      progressBadge.textContent = `${completedSet.size}/${PROFESSIONS.length}`;
+      trackerList.innerHTML = PROFESSIONS.map(p => {
+        const done = completedSet.has(p.id);
+        return `
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded-xl ${done ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-50 text-slate-700 border border-slate-100'}">
+            <span class="flex items-center gap-2 font-semibold">
+              <span>${p.icon}</span>
+              <span>${p.name}</span>
+            </span>
+            <span class="text-[11px] font-bold">${done ? '✅' : '○'}</span>
+          </div>
+        `;
+      }).join('');
+    }
+    renderTracker();
+
+    let selectedQaIndex = null;
+
+    function openMissionModal(prof) {
+      activeProfession = prof;
+      selectedQaIndex = null;
+      if (!askedQuestions[prof.id]) askedQuestions[prof.id] = new Set();
+      modalOpen = true;
+      if (document.pointerLockElement && document.exitPointerLock) {
+        document.exitPointerLock();
+      }
+      updateCursorState();
+      promptEl.classList.add('hidden');
+      touchEnterBtn.classList.add('hidden');
+
+      modalHeader.className = `p-5 text-white flex items-center justify-between ${prof.headerBg}`;
+      modalIcon.textContent = prof.icon;
+      modalTitle.textContent = `${prof.npcName} — ${prof.name}`;
+      modalSubtitle.textContent = `Soru-Cevap ile Meslek Hakkında Bilgi Topla`;
+
+      missionModal.classList.remove('hidden');
+      renderMissionStep();
+    }
+
+    function closeMissionModal() {
+      modalOpen = false;
+      missionModal.classList.add('hidden');
+      updateCursorState();
+    }
+
+    document.getElementById('modal-close').addEventListener('click', closeMissionModal);
+    document.getElementById('celeb-keep').addEventListener('click', () => celebrationModal.classList.add('hidden'));
+    document.getElementById('celeb-reset').addEventListener('click', () => {
+      completedSet.clear();
+      Object.keys(askedQuestions).forEach(k => delete askedQuestions[k]);
+      delete celebrationModal.dataset.shown;
+      beacons.forEach(b => b.visible = true);
+      PROFESSIONS.forEach(p => {
+        if (interactionRings[p.id]) {
+          interactionRings[p.id].material.color.set(p.color);
+          interactionRings[p.id].material.opacity = 0.85;
+        }
+      });
+      renderTracker();
+      celebrationModal.classList.add('hidden');
+    });
+
+    function renderMissionStep() {
+      const prof = activeProfession;
+      const qaList = PROFESSION_QA[prof.id] || [];
+      const asked = askedQuestions[prof.id] || new Set();
+      const allAsked = qaList.length > 0 && asked.size >= qaList.length;
+      const alreadyDone = completedSet.has(prof.id);
+
+      const answerCard = (selectedQaIndex !== null && qaList[selectedQaIndex]) ? `
+        <div class="rounded-2xl p-4 bg-indigo-50/90 border border-indigo-200 space-y-1.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">${prof.icon} ${prof.npcName} yanıtladı</div>
+          <div class="text-xs font-bold text-slate-900">“${qaList[selectedQaIndex].q}”</div>
+          <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">${qaList[selectedQaIndex].a}</p>
+        </div>
+      ` : `
+        <div class="rounded-2xl p-3.5 bg-slate-50 border border-dashed border-slate-300 text-xs text-slate-500 text-center">
+          Merak ettiğin bir soruya tıkla ve ${prof.npcName}'den doğrudan yanıt al.
+        </div>
+      `;
+
+      modalBody.innerHTML = `
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 flex gap-3 items-start">
+          <div class="text-2xl leading-none">${prof.icon}</div>
+          <div class="flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-extrabold text-slate-900">${prof.npcName}</div>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${allAsked ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                Sorulan: ${asked.size}/${qaList.length}
+              </span>
+            </div>
+            <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">Merhaba, hoş geldin! Mesleğimiz hakkında merak ettiğin soruları aşağıdan seçerek bana sorabilirsin.</p>
+          </div>
+        </div>
+        ${answerCard}
+        <div class="space-y-2">
+          <div class="text-xs font-bold text-slate-500 uppercase tracking-wider">Sorabileceğin Sorular</div>
+          <div id="qa-buttons" class="space-y-2">
+            ${qaList.map((item, idx) => {
+              const isAsked = asked.has(idx);
+              const isSelected = selectedQaIndex === idx;
+              return `
+                <button type="button" data-idx="${idx}" class="btn-choice w-full text-left px-3.5 py-3 rounded-2xl border ${isSelected ? 'border-indigo-500 bg-indigo-50' : isAsked ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-white hover:border-slate-400'} flex items-center justify-between gap-2 text-xs sm:text-sm font-medium text-slate-800 shadow-sm">
+                  <span>❓ ${item.q}</span>
+                  <span class="text-[11px] font-bold whitespace-nowrap ${isAsked ? 'text-emerald-700' : 'text-slate-400'}">${isAsked ? '✓ Soruldu' : 'Sor'}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+        ${allAsked ? `
+          <div class="rounded-2xl p-3.5 bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 leading-relaxed">
+            <strong>Harika!</strong> Tüm soruları sorarak <strong>${prof.short}</strong> hakkında bilgi topladın. ${prof.summary}
+          </div>
+        ` : ''}
+      `;
+
+      document.querySelectorAll('#qa-buttons button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.idx);
+          asked.add(idx);
+          selectedQaIndex = idx;
+          renderMissionStep();
+        });
+      });
+
+      if (allAsked) {
+        modalActionBtn.textContent = alreadyDone ? 'Sohbeti Kapat' : 'Bilgi Toplamayı Tamamla ✓';
+        modalActionBtn.classList.remove('hidden');
+        modalActionBtn.onclick = () => {
+          if (!completedSet.has(prof.id)) {
+            completedSet.add(prof.id);
+            renderTracker();
+            const beacon = beacons.find(b => b.userData.id === prof.id);
+            if (beacon) beacon.visible = false;
+            if (interactionRings[prof.id]) interactionRings[prof.id].material.color.setHex(0x10b981);
+          }
+          closeMissionModal();
+        };
+      } else {
+        modalActionBtn.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 9. ANİMASYON DÖNGÜSÜ
+    // =========================================================================
+    const clock = new THREE.Clock();
+    const mmPlayer = document.getElementById('mm-player');
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      if (knockdownCooldown > 0) knockdownCooldown = Math.max(0, knockdownCooldown - dt);
+
+      if (knockdownPhase !== 'none' && !insideProfession) {
+        knockdownTimer += dt;
+        const fallDur = 0.42;
+        const downDur = 0.85;
+        const riseDur = 1.35;
+
+        if (knockdownPhase === 'falling') {
+          const p = Math.min(1, knockdownTimer / fallDur);
+          const ease = 1 - Math.pow(1 - p, 2);
+          // Yoldan tamamen kenara atacak güçlü yan itme
+          const pushStep = (1 - p) * 20.0 * dt;
+          if (!checkStaticCollision(player.position.x + knockdownVel.x * pushStep, player.position.z)) {
+            player.position.x += knockdownVel.x * pushStep;
+          }
+          if (!checkStaticCollision(player.position.x, player.position.z + knockdownVel.z * pushStep)) {
+            player.position.z += knockdownVel.z * pushStep;
+          }
+          player.rotation.x = -ease * (Math.PI / 2);
+          player.position.y = ease * 0.42;
+          fallTilt = ease * 1.05;
+          if (knockdownTimer >= fallDur) {
+            knockdownPhase = 'down';
+            knockdownTimer = 0;
+          }
+        } else if (knockdownPhase === 'down') {
+          player.rotation.x = -Math.PI / 2;
+          player.position.y = 0.42;
+          fallTilt = 1.05;
+          if (knockdownTimer >= downDur) {
+            knockdownPhase = 'rising';
+            knockdownTimer = 0;
+          }
+        } else if (knockdownPhase === 'rising') {
+          const p = Math.min(1, knockdownTimer / riseDur);
+          const smooth = p * p * (3 - 2 * p);
+          player.rotation.x = -(1 - smooth) * (Math.PI / 2);
+          player.position.y = (1 - smooth) * 0.42;
+          fallTilt = (1 - smooth) * 1.05;
+          if (knockdownTimer >= riseDur) {
+            knockdownPhase = 'none';
+            knockdownTimer = 0;
+            knockdownCooldown = 2.2;
+            fallTilt = 0;
+            player.rotation.x = 0;
+            player.position.y = 0;
+            armL.rotation.x = 0;
+            armR.rotation.x = 0;
+            legL.rotation.x = 0;
+            legR.rotation.x = 0;
+            if (knockdownToast) knockdownToast.classList.add('hidden');
+          }
+        }
+      } else {
+        fallTilt = 0;
+        let moveX = 0, moveZ = 0;
+        if (!modalOpen) {
+          if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
+          if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+          if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
+          if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
+        }
+
+        if (moveX !== 0 || moveZ !== 0) {
+          const len = Math.hypot(moveX, moveZ);
+          moveX /= len;
+          moveZ /= len;
+
+          const cos = Math.cos(camYaw);
+          const sin = Math.sin(camYaw);
+          const wx = moveX * cos + moveZ * sin;
+          const wz = -moveX * sin + moveZ * cos;
+
+          const speed = (insideProfession ? 7.5 : 11.5) * dt;
+          if (!checkCollision(player.position.x + wx * speed, player.position.z)) {
+            player.position.x += wx * speed;
+          }
+          if (!checkCollision(player.position.x, player.position.z + wz * speed)) {
+            player.position.z += wz * speed;
+          }
+
+          const swing = Math.sin(t * 11) * 0.52;
+          legL.rotation.x = swing;
+          legR.rotation.x = -swing;
+          armL.rotation.x = -swing * 0.72;
+          armR.rotation.x = swing * 0.72;
+          player.position.y = Math.abs(Math.sin(t * 11)) * 0.07;
+        } else {
+          legL.rotation.x *= 0.8;
+          legR.rotation.x *= 0.8;
+          armL.rotation.x *= 0.8;
+          armR.rotation.x *= 0.8;
+          player.position.y *= 0.8;
+        }
+      }
+
+      // Fıskiye
+      waterDrops.forEach(drop => {
+        const p = (t * 1.6 + drop.userData.phase) % 1;
+        const r = 0.2 + p * 1.55;
+        drop.position.set(
+          Math.cos(drop.userData.angle) * r,
+          2.55 + Math.sin(p * Math.PI) * 1.15 - p * 1.4,
+          Math.sin(drop.userData.angle) * r
+        );
+      });
+
+      // Rüzgar türbini
+      if (turbineBlades) turbineBlades.rotation.z -= dt * 1.1;
+
+      // Bulutların yavaşça süzülmesi
+      if (typeof clouds !== 'undefined') {
+        clouds.forEach(cl => {
+          cl.position.x += cl.userData.speed * dt;
+          if (cl.position.x > 135) cl.position.x = -135;
+        });
+      }
+
+      // İç mekan NPC animasyonu
+      if (insideProfession && typeof interiorNpc !== 'undefined') {
+        interiorNpc.position.y = Math.sin(t * 2.2) * 0.025;
+        interiorNpc.rotation.y = Math.sin(t * 0.8) * 0.08;
+        if (interiorMarker) {
+          interiorMarker.rotation.y += dt * 2.1;
+          interiorMarker.position.y = 3.2 + Math.sin(t * 3.0) * 0.14;
+        }
+      }
+
+      // Çevre yolu arabaları (dönen tekerlekler, yumuşak viraj & kenara iten düşme)
+      cars.forEach(car => {
+        car.userData.progress = (car.userData.progress + car.userData.speed * dt) % 1;
+        const pos = getRingRoadPos(car.userData.progress);
+        car.position.set(pos.x, 0.06, pos.z);
+        car.rotation.y = pos.angle;
+
+        if (car.userData.wheels) {
+          car.userData.wheels.forEach(w => { w.rotation.x += dt * 16; });
+        }
+
+        if (!insideProfession && knockdownPhase === 'none' && knockdownCooldown <= 0 && !modalOpen) {
+          const distToCar = Math.hypot(player.position.x - pos.x, player.position.z - pos.z);
+          if (distToCar < 2.55) {
+            const dx = player.position.x - pos.x;
+            const dz = player.position.z - pos.z;
+            startKnockdown(dx, dz, pos.angle);
+          }
+        }
+      });
+
+      // Tek kamera: Karakterin gözünden (1. şahıs), aşağı bakınca kendi vücudunu görür + tam yukarı/aşağı bakış
+      player.visible = true;
+      player.rotation.y = camYaw + Math.PI;
+      const fwdX = -Math.sin(camYaw);
+      const fwdZ = -Math.cos(camYaw);
+      const eyeX = player.position.x + fwdX * 0.16;
+      const eyeY = 2.34 - fallTilt * 1.62 + (knockdownPhase === 'none' ? player.position.y : 0);
+      const eyeZ = player.position.z + fwdZ * 0.16;
+      camera.position.set(eyeX, Math.max(0.55, eyeY), eyeZ);
+      const maxPitch = Math.PI / 2 - 0.06;
+      const effectivePitch = Math.max(-maxPitch, Math.min(maxPitch, camPitch + fallTilt * 0.72));
+      const lookDist = 12;
+      const cp = Math.cos(effectivePitch);
+      camera.lookAt(
+        eyeX + fwdX * cp * lookDist,
+        Math.max(0.55, eyeY) + Math.sin(effectivePitch) * lookDist,
+        eyeZ + fwdZ * cp * lookDist
+      );
+
+      // Elmas işaretçiler
+      beacons.forEach(b => {
+        b.rotation.y += dt * 1.8;
+        b.position.y = b.userData.baseY + Math.sin(t * 2.5 + b.userData.phase) * 0.35;
+      });
+
+      // Etkileşim kontrolü: Bina içi vs Şehir dışı
+      if (insideProfession) {
+        nearbyProfession = null;
+        interiorTarget = null;
+        const distNpc = Math.hypot(player.position.x - INTERIOR_ORIGIN.x, player.position.z - (INTERIOR_ORIGIN.z - 2.6));
+        const distExit = Math.hypot(player.position.x - INTERIOR_ORIGIN.x, player.position.z - (INTERIOR_ORIGIN.z + 5.1));
+        if (distNpc < 4.0) {
+          interiorTarget = 'npc';
+        } else if (distExit < 2.6) {
+          interiorTarget = 'exit';
+        }
+
+        if (interiorTarget && !modalOpen) {
+          promptEl.classList.remove('hidden');
+          touchEnterBtn.classList.remove('hidden');
+          if (interiorTarget === 'npc') {
+            promptTitle.textContent = insideProfession.npcName;
+            promptSubtitle.textContent = "Tıkla veya E'ye Bas — Soru Sor & Bilgi Al";
+            touchEnterBtn.textContent = 'E • Soru Sor';
+          } else {
+            promptTitle.textContent = 'Çıkış Kapısı';
+            promptSubtitle.textContent = "Tıkla veya E'ye Bas — Şehre Dön";
+            touchEnterBtn.textContent = 'E • Çık';
+          }
+        } else {
+          promptEl.classList.add('hidden');
+          touchEnterBtn.classList.add('hidden');
+        }
+      } else {
+        interiorTarget = null;
+        nearbyProfession = null;
+        let minDist = 4.4;
+        for (const prof of PROFESSIONS) {
+          const dist = Math.hypot(player.position.x - prof.doorPos.x, player.position.z - prof.doorPos.z);
+          if (dist < minDist) {
+            minDist = dist;
+            nearbyProfession = prof;
+          }
+        }
+
+        if (nearbyProfession && !modalOpen) {
+          promptEl.classList.remove('hidden');
+          promptTitle.textContent = nearbyProfession.name;
+          promptSubtitle.textContent = "Tıkla veya E'ye Bas — İçeri Gir";
+          touchEnterBtn.classList.remove('hidden');
+          touchEnterBtn.textContent = 'E • Gir';
+        } else {
+          promptEl.classList.add('hidden');
+          touchEnterBtn.classList.add('hidden');
+        }
+      }
+
+      // Mini harita oyuncu konumu (bina içindeyken bulunduğu binada sabit)
+      const mapRefX = insideProfession ? insideProfession.doorPos.x : player.position.x;
+      const mapRefZ = insideProfession ? insideProfession.doorPos.z : player.position.z;
+      const mapPctX = ((mapRefX + cityHalf) / (cityHalf * 2)) * 100;
+      const mapPctZ = ((mapRefZ + cityHalf) / (cityHalf * 2)) * 100;
+      mmPlayer.style.left = `${Math.max(3, Math.min(97, mapPctX))}%`;
+      mmPlayer.style.top = `${Math.max(3, Math.min(97, mapPctZ))}%`;
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
+</body>
+</html>
