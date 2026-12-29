@@ -72,7 +72,29 @@
     <div id="tracker-list" class="space-y-1.5 text-xs max-h-56 overflow-y-auto modal-scroll pr-1">
       <!-- JS ile doldurulacak -->
     </div>
+    <!-- Saat ve Can Paneli -->
+    <div class="mt-3 pt-3 border-t border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span id="clock-display" class="text-xs font-extrabold text-slate-800">☀️ 10:15</span>
+        <button id="skip-hour-btn" type="button" class="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-700 text-white text-[10px] font-bold transition cursor-pointer" title="Saati 3 saat ileri al">+3 Saat</button>
+      </div>
+      <div>
+        <div class="flex items-center justify-between text-[11px] font-bold text-slate-700 mb-1">
+          <span>❤️ Can</span>
+          <span id="health-text">100/100</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
+          <div id="health-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 100%;"></div>
+        </div>
+      </div>
+    </div>
   </div>
+
+  <!-- Hasar Kırmızı Ekran Parlaması -->
+  <div id="damage-flash" class="fixed inset-0 z-30 bg-rose-600/35 opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+  <!-- Bilgi Bildirimi (Yemek, Uyku, Yeniden Doğma) -->
+  <div id="info-toast" class="hidden fixed top-14 left-1/2 -translate-x-1/2 z-30 glass-dark text-emerald-300 px-4 py-2 rounded-full text-xs font-bold shadow-xl pointer-events-none whitespace-nowrap"></div>
 
   <!-- Sağ Üst: Mini Pusula / Harita -->
   <div id="minimap-panel" class="fixed top-4 right-4 z-20 hidden sm:flex flex-col items-center glass rounded-2xl shadow-xl p-3 transition-opacity">
@@ -121,7 +143,11 @@
     <span class="text-white/30">|</span>
     <span><span class="font-bold text-amber-300">Fare</span> Kamera</span>
     <span class="text-white/30">|</span>
-    <span><span class="font-bold text-amber-300">E</span> Gir / Konuş / Çık</span>
+    <span><span class="font-bold text-amber-300">V</span> Görüş</span>
+    <span class="text-white/30">|</span>
+    <span><span class="font-bold text-amber-300">F</span> Şut</span>
+    <span class="text-white/30">|</span>
+    <span><span class="font-bold text-amber-300">E</span> Gir / Kapı / Konuş</span>
   </div>
 
   <!-- Mobil Dokunmatik Kontroller (WASD + E Gir) -->
@@ -747,14 +773,39 @@
     plaza.receiveShadow = true;
     scene.add(plaza);
 
-    // Ana Haç Yollar
-    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(worldSize, 0.16, 7.5), roadMat);
-    roadEW.position.y = 0.05;
-    roadEW.receiveShadow = true;
-    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.16, worldSize), roadMat);
-    roadNS.position.y = 0.05;
-    roadNS.receiveShadow = true;
-    scene.add(roadEW, roadNS);
+    // Ana Haç Yollar (Çevre yolunun DIŞI asfalt, ŞELALE/MEYDAN tarafındaki İÇ kısım kaldırım/yaya yolu)
+    const outerRoadLen = 22.0;
+    const outerRoadOffset = ringRadius + ringWidth / 2 + outerRoadLen / 2 - 0.1;
+    const rOuterE = new THREE.Mesh(new THREE.BoxGeometry(outerRoadLen, 0.16, 7.5), roadMat);
+    rOuterE.position.set(outerRoadOffset, 0.05, 0);
+    rOuterE.receiveShadow = true;
+    const rOuterW = rOuterE.clone(); rOuterW.position.x = -outerRoadOffset;
+    const rOuterS = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.16, outerRoadLen), roadMat);
+    rOuterS.position.set(0, 0.05, outerRoadOffset);
+    rOuterS.receiveShadow = true;
+    const rOuterN = rOuterS.clone(); rOuterN.position.z = -outerRoadOffset;
+    scene.add(rOuterE, rOuterW, rOuterS, rOuterN);
+
+    // Çevre yolu içindeki yaya kaldırım / taş yürüyüş yolları (şelaleye bağlanır)
+    const innerWalkMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 });
+    const innerWalkLen = (ringRadius - ringWidth / 2) * 2;
+    const walkEW = new THREE.Mesh(new THREE.BoxGeometry(innerWalkLen, 0.18, 6.2), innerWalkMat);
+    walkEW.position.y = 0.07;
+    walkEW.receiveShadow = true;
+    const walkNS = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.18, innerWalkLen), innerWalkMat);
+    walkNS.position.y = 0.07;
+    walkNS.receiveShadow = true;
+    scene.add(walkEW, walkNS);
+
+    // Kaldırım bordür kenarları
+    [-3.2, 3.2].forEach(off => {
+      const cEW = new THREE.Mesh(new THREE.BoxGeometry(innerWalkLen, 0.22, 0.22), curbMat);
+      cEW.position.set(0, 0.08, off);
+      const cNS = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, innerWalkLen), curbMat);
+      cNS.position.set(off, 0.08, 0);
+      scene.add(cEW, cNS);
+    });
 
     // Çevre Yolu
     const ringLen = ringRadius * 2 + ringWidth;
@@ -768,16 +819,20 @@
     const ringW = ringE.clone(); ringW.position.x = -ringRadius;
     scene.add(ringN, ringS, ringE, ringW);
 
-    // Orta Park Meydanı
-    const centerPlaza = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.7, 0.22, 32), sidewalkMat);
+    // Orta Park Meydanı (geniş taş kaldırım alanı + bordür)
+    const centerPlaza = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 8.5, 0.24, 36), innerWalkMat);
     centerPlaza.position.y = 0.1;
     centerPlaza.receiveShadow = true;
     scene.add(centerPlaza);
+    const plazaRim = new THREE.Mesh(new THREE.TorusGeometry(8.25, 0.16, 8, 40), curbMat);
+    plazaRim.rotation.x = Math.PI / 2;
+    plazaRim.position.y = 0.21;
+    scene.add(plazaRim);
 
-    // Yol şerit çizgileri + yaya geçitleri (zebra)
+    // Yol şerit çizgileri (sadece dış asfalt yollarda ve çevre yolunda)
     const lineMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc });
     for (let i = -48; i <= 48; i += 4) {
-      if (Math.abs(i) < 9 || (Math.abs(i) > 23 && Math.abs(i) < 32)) continue;
+      if (Math.abs(i) < 32) continue;
       const dashEW = new THREE.Mesh(new THREE.BoxGeometry(2, 0.18, 0.22), lineMat);
       dashEW.position.set(i, 0.06, 0);
       const dashNS = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 2), lineMat);
@@ -794,16 +849,6 @@
       const dW = dE.clone(); dW.position.x = -ringRadius;
       scene.add(dN, dS, dE, dW);
     }
-    // Zebra yaya geçitleri
-    [-9.5, 9.5].forEach(pos => {
-      for (let s = -2.8; s <= 2.8; s += 0.95) {
-        const z1 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.18, 0.45), lineMat);
-        z1.position.set(pos, 0.06, s);
-        const z2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 1.8), lineMat);
-        z2.position.set(s, 0.06, pos);
-        scene.add(z1, z2);
-      }
-    });
 
     // Dört yanda dekoratif sınır bordürleri / çalılar
     const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.85 });
@@ -886,9 +931,122 @@
     cityHorizon.position.y = 26;
     scene.add(cityHorizon);
 
-    // Meydan bankları
+    // Meydan bankları ve şelale (fıskiye) başındaki insanlar (oturan, yemek yiyen, konuşan)
     const plazaBenchMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
-    [0, Math.PI / 2, Math.PI, -Math.PI / 2].forEach(ang => {
+    const plazaPeople = [];
+
+    function makePlazaPerson({ x, z, rotY = 0, seated = false, shirtColor = 0x2563eb, pantsColor = 0x1e293b, hairColor = 0x3b2f2f, role = 'idle', phase = 0 }) {
+      const g = new THREE.Group();
+      const skin = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.58 });
+      const shirt = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.56 });
+      const pants = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.72 });
+      const shoeM = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45 });
+      const hair = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.8 });
+
+      if (seated) {
+        [-0.135, 0.135].forEach(lx => {
+          const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.078, 0.42, 12), pants);
+          thigh.rotation.x = Math.PI / 2;
+          thigh.position.set(lx, 0.58, 0.18);
+          const knee = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), pants);
+          knee.position.set(lx, 0.57, 0.37);
+          const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.064, 0.42, 12), pants);
+          calf.position.set(lx, 0.36, 0.37);
+          const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), shoeM);
+          shoe.scale.set(0.9, 0.55, 1.5);
+          shoe.position.set(lx, 0.14, 0.43);
+          g.add(thigh, knee, calf, shoe);
+        });
+      } else {
+        [-0.135, 0.135].forEach(lx => {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.068, 0.76, 14), pants);
+          leg.position.set(lx, 0.4, 0);
+          const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 8), shoeM);
+          shoe.scale.set(0.9, 0.55, 1.5);
+          shoe.position.set(lx, 0.04, 0.05);
+          g.add(leg, shoe);
+        });
+      }
+
+      const torsoY = seated ? 0.96 : 1.08;
+      const hips = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.19, 0.18, 14), pants);
+      hips.scale.set(1.12, 1, 0.7);
+      hips.position.set(0, torsoY - 0.3, 0);
+      g.add(hips);
+
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.19, 0.62, 16), shirt);
+      torso.scale.set(1.16, 1, 0.68);
+      torso.position.set(0, torsoY, 0);
+      torso.castShadow = true;
+      g.add(torso);
+
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.14, 12), skin);
+      neck.position.set(0, torsoY + 0.34, 0);
+      g.add(neck);
+
+      const head = new THREE.Group();
+      head.position.set(0, torsoY + 0.56, 0);
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 16), skin);
+      skull.scale.set(0.92, 1.06, 0.96);
+      const hCap = new THREE.Mesh(new THREE.SphereGeometry(0.212, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.57), hair);
+      hCap.scale.set(0.93, 1.05, 0.99);
+      hCap.position.set(0, 0.03, -0.02);
+      head.add(skull, hCap);
+      const pNose = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), skin);
+      pNose.scale.set(0.9, 1.2, 1.35);
+      pNose.position.set(0, -0.01, 0.19);
+      head.add(pNose);
+      [-0.185, 0.185].forEach(ex => {
+        const ear = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), skin);
+        ear.scale.set(0.6, 1.15, 0.9);
+        ear.position.set(ex, 0.0, -0.01);
+        head.add(ear);
+      });
+      [-0.065, 0.065].forEach(ex => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+        eye.position.set(ex, 0.025, 0.174);
+        head.add(eye);
+      });
+      const smile = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 10, Math.PI), new THREE.MeshBasicMaterial({ color: 0x9a3412 }));
+      smile.rotation.z = Math.PI;
+      smile.position.set(0, -0.06, 0.178);
+      head.add(smile);
+      g.add(head);
+
+      const armL = new THREE.Group();
+      armL.position.set(-0.31, torsoY + 0.22, 0);
+      armL.add(new THREE.Mesh(new THREE.SphereGeometry(0.082, 10, 10), shirt));
+      const aLMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.48, 12), shirt);
+      aLMesh.position.y = -0.24;
+      const hL = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), skin);
+      hL.position.y = -0.5;
+      armL.add(aLMesh, hL);
+
+      const armR = new THREE.Group();
+      armR.position.set(0.31, torsoY + 0.22, 0);
+      armR.add(new THREE.Mesh(new THREE.SphereGeometry(0.082, 10, 10), shirt));
+      const aRMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.48, 12), shirt);
+      aRMesh.position.y = -0.24;
+      const hR = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), skin);
+      hR.position.y = -0.5;
+      armR.add(aRMesh, hR);
+
+      if (role === 'eat') {
+        const food = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 10), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+        food.position.set(0, -0.52, 0.08);
+        armR.add(food);
+      }
+      g.add(armL, armR);
+
+      g.position.set(x, 0.12, z);
+      g.rotation.y = rotY;
+      g.userData = { role, phase, head, armL, armR, homePos: { x, y: 0.12, z }, homeRot: rotY, arrivedAtSeat: false, bleacherSeat: null };
+      scene.add(g);
+      plazaPeople.push(g);
+    }
+
+    const benchAngles = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+    benchAngles.forEach((ang, idx) => {
       const bg = new THREE.Group();
       const seat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.55), plazaBenchMat);
       seat.position.y = 0.52;
@@ -896,10 +1054,37 @@
       l1.position.set(-0.85, 0.22, 0);
       const l2 = l1.clone(); l2.position.x = 0.85;
       bg.add(seat, l1, l2);
-      bg.position.set(Math.sin(ang + 0.78) * 5.6, 0.1, Math.cos(ang + 0.78) * 5.6);
-      bg.rotation.y = ang + 0.78;
+      const bx = Math.sin(ang + 0.78) * 5.6;
+      const bz = Math.cos(ang + 0.78) * 5.6;
+      const bRot = ang + 0.78;
+      bg.position.set(bx, 0.1, bz);
+      bg.rotation.y = bRot;
       scene.add(bg);
+
+      // Bank üzerindeki insanlar (oturan, yemek yiyen, konuşan)
+      const tx = Math.cos(bRot);
+      const tz = -Math.sin(bRot);
+      const faceIn = bRot + Math.PI;
+      if (idx === 0) {
+        // 2 kişi oturup yemek yiyor / sohbet ediyor
+        makePlazaPerson({ x: bx - tx * 0.52, z: bz - tz * 0.52, rotY: faceIn + 0.25, seated: true, shirtColor: 0xef4444, hairColor: 0x1c1917, role: 'eat', phase: 0.2 });
+        makePlazaPerson({ x: bx + tx * 0.52, z: bz + tz * 0.52, rotY: faceIn - 0.3, seated: true, shirtColor: 0x0ea5e9, hairColor: 0x713f12, role: 'chat', phase: 1.4 });
+      } else if (idx === 1) {
+        // 2 kişi oturup konuşuyor
+        makePlazaPerson({ x: bx - tx * 0.5, z: bz - tz * 0.5, rotY: faceIn + 0.4, seated: true, shirtColor: 0x10b981, hairColor: 0x292524, role: 'chat', phase: 2.1 });
+        makePlazaPerson({ x: bx + tx * 0.5, z: bz + tz * 0.5, rotY: faceIn - 0.4, seated: true, shirtColor: 0x8b5cf6, hairColor: 0x451a03, role: 'chat', phase: 3.3 });
+      } else if (idx === 2) {
+        // 1 kişi oturup yemek yiyor + yanında içecek kutusu
+        makePlazaPerson({ x: bx - tx * 0.2, z: bz - tz * 0.2, rotY: faceIn, seated: true, shirtColor: 0xf97316, hairColor: 0x0f172a, role: 'eat', phase: 4.0 });
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.18, 8), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
+        cup.position.set(bx + tx * 0.55, 0.72, bz + tz * 0.55);
+        scene.add(cup);
+      }
     });
+
+    // Fıskiye kenarında ayakta sohbet eden 2 kişi
+    makePlazaPerson({ x: -3.9, z: -1.8, rotY: 0.65, seated: false, shirtColor: 0x2563eb, hairColor: 0x27272a, role: 'chat', phase: 0.8 });
+    makePlazaPerson({ x: -3.1, z: -2.9, rotY: -2.4, seated: false, shirtColor: 0xe11d48, hairColor: 0x57331a, role: 'chat', phase: 2.6 });
 
     // Fıskiye
     const fountainBase = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.7, 20), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.5 }));
@@ -1500,38 +1685,296 @@
       scene.add(gateBar);
     }
 
-    // 5c. Güney-Doğu (40, 15): Botanik Parkı & Süs Havuzu
+    // 5c. Güney-Doğu (40, 15): Evim (Modern 2 Katlı Villa — Tabelasız)
     {
-      const px = 40, pz = 15;
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.15, 11), new THREE.MeshStandardMaterial({ color: 0xa7f3d0, roughness: 0.9 }));
-      pad.position.set(px, 0.06, pz);
-      pad.receiveShadow = true;
-      scene.add(pad);
+      const hx = 40, hz = 15;
+      const vStoneMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.82 });
+      const vWallLowerMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd3, roughness: 0.78 });
+      const vWallUpperMat = new THREE.MeshStandardMaterial({ color: 0xf0ebe1, roughness: 0.76 });
+      const vWoodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a3c, roughness: 0.65 });
+      const vTrimMat = new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.55, metalness: 0.25 });
+      const vGlassMat = new THREE.MeshStandardMaterial({
+        color: 0x8ec5e8,
+        emissive: 0xffe4b5,
+        emissiveIntensity: 0.22,
+        metalness: 0.45,
+        roughness: 0.16
+      });
+      const vRailGlassMat = new THREE.MeshStandardMaterial({
+        color: 0xdbeafe,
+        transparent: true,
+        opacity: 0.36,
+        roughness: 0.12,
+        metalness: 0.3
+      });
 
-      const pond = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.7, 0.25, 20), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2 }));
-      pond.position.set(px, 0.16, pz);
-      scene.add(pond);
+      // Bahçe teras zemini ve bordür
+      const homePad = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.22, 11.2), sidewalkMat);
+      homePad.position.set(hx + 0.1, 0.09, hz);
+      homePad.receiveShadow = true;
+      scene.add(homePad);
 
-      const flowerColors = [0xf43f5e, 0xfacc15, 0xa855f7, 0xfb923c];
-      [[-2.8, -3.5], [2.8, -3.5], [-2.8, 3.5], [2.8, 3.5]].forEach(([ox, oz], idx) => {
-        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 0), new THREE.MeshStandardMaterial({ color: flowerColors[idx], roughness: 0.7 }));
-        bush.position.set(px + ox, 0.7, pz + oz);
+      const padStep = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.28, 9.2), vStoneMat);
+      padStep.position.set(hx + 0.45, 0.24, hz);
+      padStep.receiveShadow = true;
+      scene.add(padStep);
+
+      // Zemin kat gövde
+      const groundFloor = new THREE.Mesh(new THREE.BoxGeometry(8.8, 3.1, 8.2), vWallLowerMat);
+      groundFloor.position.set(hx + 0.5, 1.9, hz);
+      groundFloor.castShadow = true;
+      groundFloor.receiveShadow = true;
+      scene.add(groundFloor);
+
+      // Zemin kat ahşap cephe kaplaması (giriş çevresi)
+      const woodPanel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.05, 3.1), vWoodMat);
+      woodPanel.position.set(hx - 3.92, 1.9, hz);
+      scene.add(woodPanel);
+
+      // Kat arası koyu şerit
+      const midSlab = new THREE.Mesh(new THREE.BoxGeometry(9.7, 0.28, 8.7), vTrimMat);
+      midSlab.position.set(hx + 0.15, 3.56, hz);
+      midSlab.castShadow = true;
+      scene.add(midSlab);
+
+      // Üst kat (modern konsol / çıkmalı villa hacmi)
+      const upperFloor = new THREE.Mesh(new THREE.BoxGeometry(7.9, 2.95, 7.6), vWallUpperMat);
+      upperFloor.position.set(hx + 0.95, 5.15, hz + 0.15);
+      upperFloor.castShadow = true;
+      upperFloor.receiveShadow = true;
+      scene.add(upperFloor);
+
+      // Üst kat ahşap yan dekor
+      const upperWood = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.8, 2.2), vWoodMat);
+      upperWood.position.set(hx - 3.02, 5.15, hz - 2.35);
+      scene.add(upperWood);
+
+      // Üst kat düz modern çatı çıkıntısı
+      const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(9.1, 0.3, 8.5), vTrimMat);
+      roofSlab.position.set(hx + 0.5, 6.72, hz + 0.1);
+      roofSlab.castShadow = true;
+      scene.add(roofSlab);
+
+      // Üst kat balkon cam korkuluk (batı cephesi)
+      const railGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.92, 7.6), vRailGlassMat);
+      railGlass.position.set(hx - 4.55, 4.16, hz);
+      scene.add(railGlass);
+      const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 7.7), vTrimMat);
+      railTop.position.set(hx - 4.55, 4.64, hz);
+      scene.add(railTop);
+      [-3.75, 0, 3.75].forEach(rz => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.96, 0.1), vTrimMat);
+        post.position.set(hx - 4.55, 4.16, hz + rz);
+        scene.add(post);
+      });
+
+      // Modern ceviz giriş kapısı ve pirinç kol
+      const hDoor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.65, 1.55), new THREE.MeshStandardMaterial({ color: 0x4a2c1a, roughness: 0.55 }));
+      hDoor.position.set(hx - 3.96, 1.7, hz);
+      scene.add(hDoor);
+      const hDoorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.65, 0.06), new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.75, roughness: 0.25 }));
+      hDoorHandle.position.set(hx - 4.08, 1.65, hz + 0.52);
+      scene.add(hDoorHandle);
+
+      // Giriş pergola direkleri & ahşap tavan
+      const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.18, 3.2), vTrimMat);
+      porchRoof.position.set(hx - 4.75, 3.38, hz);
+      porchRoof.castShadow = true;
+      scene.add(porchRoof);
+      [-1.42, 1.42].forEach(pz => {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.02, 0.16), vTrimMat);
+        col.position.set(hx - 5.45, 1.85, hz + pz);
+        col.castShadow = true;
+        scene.add(col);
+      });
+
+      // Kapı yanı sıcak aplik lambalar
+      const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+      [-1.12, 1.12].forEach(lz => {
+        const sconceBody = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 0.16), vTrimMat);
+        sconceBody.position.set(hx - 4.0, 2.25, hz + lz);
+        const sconceLight = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.1), lampGlowMat);
+        sconceLight.position.set(hx - 4.06, 2.25, hz + lz);
+        scene.add(sconceBody, sconceLight);
+      });
+
+      // Geniş koyu çerçeveli villa pencereleri (zemin + üst kat + yan cepheler)
+      const addVillaWin = (x, y, z, w, h, d) => {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), vTrimMat);
+        frame.position.set(x, y, z);
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(w > d ? w - 0.18 : w + 0.02, h - 0.18, d > w ? d - 0.18 : d + 0.02), vGlassMat);
+        pane.position.set(x, y, z);
+        scene.add(frame, pane);
+      };
+      // Batı zemin kat
+      addVillaWin(hx - 3.93, 1.95, hz - 2.65, 0.14, 1.9, 1.9);
+      addVillaWin(hx - 3.93, 1.95, hz + 2.65, 0.14, 1.9, 1.9);
+      // Batı üst kat
+      addVillaWin(hx - 3.01, 5.15, hz + 1.05, 0.14, 2.0, 3.6);
+      // Kuzey & Güney cephe geniş camları
+      addVillaWin(hx + 0.5, 1.95, hz - 4.12, 3.4, 1.85, 0.14);
+      addVillaWin(hx + 0.5, 1.95, hz + 4.12, 3.4, 1.85, 0.14);
+      addVillaWin(hx + 1.0, 5.15, hz - 3.68, 3.0, 1.75, 0.14);
+      addVillaWin(hx + 1.0, 5.15, hz + 3.98, 3.0, 1.75, 0.14);
+
+      // Ön bahçe peyzaj çalıları ve bahçe aydınlatma direkleri
+      const bushMat = new THREE.MeshStandardMaterial({ color: 0x2f6f3e, roughness: 0.9 });
+      [
+        [hx - 5.15, hz - 3.95, 0.62],
+        [hx - 5.15, hz - 2.95, 0.45],
+        [hx - 5.15, hz + 3.95, 0.6],
+        [hx - 5.15, hz + 3.0, 0.44],
+        [hx - 3.6, hz - 4.9, 0.52],
+        [hx - 3.6, hz + 4.9, 0.52]
+      ].forEach(([bx, bz, br]) => {
+        const bush = new THREE.Mesh(new THREE.SphereGeometry(br, 10, 8), bushMat);
+        bush.scale.set(1, 0.72, 1);
+        bush.position.set(bx, 0.2 + br * 0.48, bz);
         bush.castShadow = true;
         scene.add(bush);
       });
-      colliders.push({ minX: px - 2.6, maxX: px + 2.6, minZ: pz - 2.6, maxZ: pz + 2.6 });
+
+      // Giriş halkası
+      const homeRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.25, 1.65, 28),
+        new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      );
+      homeRing.rotation.x = -Math.PI / 2;
+      homeRing.position.set(34.4, 0.2, 15);
+      scene.add(homeRing);
+
+      // Posta kutusu
+      const mbPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      mbPost.position.set(hx - 5.1, 0.55, hz + 2.05);
+      const mbBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.44), new THREE.MeshStandardMaterial({ color: 0x374151 }));
+      mbBox.position.set(hx - 5.1, 1.18, hz + 2.05);
+      scene.add(mbPost, mbBox);
+
+      colliders.push({ minX: hx - 4.2, maxX: hx + 5.2, minZ: hz - 4.2, maxZ: hz + 4.2 });
     }
 
-    // 5d. Kuzey-Batı (-40, -15): Halı Saha / Futbol Sahası (Top Yok, Fileli Kaleler & Tel Örgü)
-    {
-      const fx = -40, fz = -15;
-      const fw = 9.5, fd = 14;
+    // 5d. Kuzey-Batı (-40.5, -16): Genişletilmiş Halı Saha / Futbol Sahası (Yüksek Tel, Açılır Kapı & Top)
+    const PITCH_CFG = {
+      fx: -40.5,
+      fz: -16.0,
+      fw: 15.0,
+      fd: 21.0,
+      turfY: 0.16,
+      fh: 4.8,
+      gW: 4.4,
+      gH: 2.25,
+      gD: 1.45,
+      ballR: 0.28,
+      gateHalfW: 1.3,
+      sx1: -48.5,
+      sx2: -32.5,
+      sz1: -27.0,
+      sz2: -5.0
+    };
+    let pitchGateOpen = false;
+    let nearbyPitchGate = false;
+    let nearbySoccerBall = false;
+    let goalResetTimer = 0;
+    let scoreNorth = 0;
+    let scoreSouth = 0;
+    let wasInsidePitch = false;
+    let matchState = 'idle'; // 'idle' | 'gathering' | 'playing'
+    let redNpc = null;
+    let redNpcAnim = { legL: null, legR: null, armL: null, armR: null };
+    let redNpcKickCd = 0;
+    const BLEACHER_SEATS = [
+      { x: PITCH_CFG.fx - 3.6, y: 0.48, z: PITCH_CFG.sz1 - 2.05 },
+      { x: PITCH_CFG.fx,       y: 0.48, z: PITCH_CFG.sz1 - 2.05 },
+      { x: PITCH_CFG.fx + 3.6, y: 0.48, z: PITCH_CFG.sz1 - 2.05 },
+      { x: PITCH_CFG.fx - 2.2, y: 1.08, z: PITCH_CFG.sz1 - 3.05 },
+      { x: PITCH_CFG.fx + 2.2, y: 1.08, z: PITCH_CFG.sz1 - 3.05 },
+      { x: PITCH_CFG.fx - 3.8, y: 1.68, z: PITCH_CFG.sz1 - 4.05 },
+      { x: PITCH_CFG.fx + 3.8, y: 1.68, z: PITCH_CFG.sz1 - 4.05 }
+    ];
 
-      // Şeritli çim ve saha çizgileri dokusu (dikey yönelim: kaleler Kuzey & Güney)
+    const pitchScoreCanvas = document.createElement('canvas');
+    pitchScoreCanvas.width = 512;
+    pitchScoreCanvas.height = 220;
+    const pitchScoreCtx = pitchScoreCanvas.getContext('2d');
+    const pitchScoreTex = new THREE.CanvasTexture(pitchScoreCanvas);
+    pitchScoreTex.needsUpdate = true;
+
+    function updatePitchScoreboard() {
+      const c = pitchScoreCtx;
+      c.fillStyle = '#0b1120';
+      c.fillRect(0, 0, 512, 220);
+      c.strokeStyle = '#f59e0b';
+      c.lineWidth = 6;
+      c.strokeRect(6, 6, 500, 208);
+
+      c.fillStyle = '#f8fafc';
+      c.font = 'bold 26px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.fillText('HALI SAHA SKOR', 256, 44);
+
+      // Kırmızı takım (Kuzey kale)
+      c.fillStyle = '#ef4444';
+      c.fillRect(36, 64, 170, 34);
+      c.fillStyle = '#ffffff';
+      c.font = 'bold 20px system-ui, sans-serif';
+      c.fillText('KIRMIZI', 121, 88);
+      c.fillStyle = '#fecaca';
+      c.font = 'bold 92px monospace';
+      c.fillText(String(scoreNorth), 121, 184);
+
+      // Orta ayırıcı
+      c.fillStyle = '#fbbf24';
+      c.font = 'bold 76px monospace';
+      c.fillText(':', 256, 176);
+
+      // Mavi takım (Güney kale)
+      c.fillStyle = '#2563eb';
+      c.fillRect(306, 64, 170, 34);
+      c.fillStyle = '#ffffff';
+      c.font = 'bold 20px system-ui, sans-serif';
+      c.fillText('MAVİ', 391, 88);
+      c.fillStyle = '#bfdbfe';
+      c.font = 'bold 92px monospace';
+      c.fillText(String(scoreSouth), 391, 184);
+
+      pitchScoreTex.needsUpdate = true;
+    }
+
+    const ballVel = { x: 0, y: 0, z: 0 };
+    const pitchGatePivot = new THREE.Group();
+    const pitchGateCollider = { minX: PITCH_CFG.sx2 - 0.35, maxX: PITCH_CFG.sx2 + 0.35, minZ: PITCH_CFG.fz - PITCH_CFG.gateHalfW, maxZ: PITCH_CFG.fz + PITCH_CFG.gateHalfW };
+    let soccerBall = null;
+
+    function resetBallToCenter() {
+      if (!soccerBall) return;
+      soccerBall.position.set(PITCH_CFG.fx, PITCH_CFG.turfY + PITCH_CFG.ballR, PITCH_CFG.fz);
+      ballVel.x = 0;
+      ballVel.y = 0;
+      ballVel.z = 0;
+      goalResetTimer = 0;
+    }
+
+    function togglePitchGate() {
+      pitchGateOpen = !pitchGateOpen;
+      if (pitchGateOpen) {
+        pitchGateCollider.minX = 9999;
+        pitchGateCollider.maxX = 9999;
+        showInfoToast('🚪 Halı saha kapısı açıldı', 1300);
+      } else {
+        pitchGateCollider.minX = PITCH_CFG.sx2 - 0.35;
+        pitchGateCollider.maxX = PITCH_CFG.sx2 + 0.35;
+        showInfoToast('🔒 Halı saha kapısı kapatıldı', 1300);
+      }
+    }
+
+    {
+      const { fx, fz, fw, fd, fh, gW, gH, gD, ballR, gateHalfW, sx1, sx2, sz1, sz2 } = PITCH_CFG;
+
+      // Şeritli çim ve saha çizgileri dokusu (genişletilmiş saha)
       const fCv = document.createElement('canvas');
-      fCv.width = 694; fCv.height = 1024;
+      fCv.width = 731; fCv.height = 1024;
       const fctx = fCv.getContext('2d');
-      const stripeCount = 10;
+      const stripeCount = 12;
       const stripeH = fCv.height / stripeCount;
       for (let s = 0; s < stripeCount; s++) {
         fctx.fillStyle = s % 2 === 0 ? '#15803d' : '#16a34a';
@@ -1539,27 +1982,23 @@
       }
       fctx.strokeStyle = '#ffffff';
       fctx.lineWidth = 10;
-      // Dış çizgi
       fctx.strokeRect(26, 26, fCv.width - 52, fCv.height - 52);
-      // Orta çizgi ve çember
       fctx.beginPath();
       fctx.moveTo(26, fCv.height / 2);
       fctx.lineTo(fCv.width - 26, fCv.height / 2);
       fctx.stroke();
       fctx.beginPath();
-      fctx.arc(fCv.width / 2, fCv.height / 2, 88, 0, Math.PI * 2);
+      fctx.arc(fCv.width / 2, fCv.height / 2, 92, 0, Math.PI * 2);
       fctx.stroke();
       fctx.fillStyle = '#ffffff';
       fctx.beginPath();
-      fctx.arc(fCv.width / 2, fCv.height / 2, 10, 0, Math.PI * 2);
+      fctx.arc(fCv.width / 2, fCv.height / 2, 11, 0, Math.PI * 2);
       fctx.fill();
-      // Ceza sahaları ve kale alanları
-      fctx.strokeRect(175, 26, 344, 165);
-      fctx.strokeRect(175, fCv.height - 191, 344, 165);
-      fctx.strokeRect(255, 26, 184, 68);
-      fctx.strokeRect(255, fCv.height - 94, 184, 68);
-      // Penaltı noktaları
-      [140, fCv.height - 140].forEach(py => {
+      fctx.strokeRect(160, 26, fCv.width - 320, 175);
+      fctx.strokeRect(160, fCv.height - 201, fCv.width - 320, 175);
+      fctx.strokeRect(250, 26, fCv.width - 500, 74);
+      fctx.strokeRect(250, fCv.height - 100, fCv.width - 500, 74);
+      [148, fCv.height - 148].forEach(py => {
         fctx.beginPath();
         fctx.arc(fCv.width / 2, py, 8, 0, Math.PI * 2);
         fctx.fill();
@@ -1581,47 +2020,72 @@
       pitchBorder.receiveShadow = true;
       scene.add(pitchBorder);
 
-      // Fileli iki futbol kalesi (Kuzey & Güney uçlar)
-      const postWMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.25 });
+      // Fileli iki futbol kalesi (Kuzey: Kırmızı direk, Güney: Mavi direk)
       const netMat = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
       [-1, 1].forEach(side => {
+        const postMat = new THREE.MeshStandardMaterial({
+          color: side === -1 ? 0xef4444 : 0x2563eb,
+          roughness: 0.32,
+          metalness: 0.25
+        });
         const goal = new THREE.Group();
-        goal.position.set(fx, 0.16, fz + side * (fd / 2 - 0.55));
-        const gW = 3.2, gH = 1.9, gD = 1.1;
-        const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, gH, 8), postWMat);
+        const gz = fz + side * (fd / 2 - 0.55);
+        goal.position.set(fx, 0.16, gz);
+        const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, gH, 12), postMat);
         pL.position.set(-gW / 2, gH / 2, 0);
+        pL.castShadow = true;
         const pR = pL.clone(); pR.position.x = gW / 2;
-        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, gW + 0.1, 8), postWMat);
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, gW + 0.14, 12), postMat);
         bar.rotation.z = Math.PI / 2;
         bar.position.set(0, gH, 0);
-        const backNet = new THREE.Mesh(new THREE.PlaneGeometry(gW, gH, 8, 5), netMat);
+        bar.castShadow = true;
+        const backNet = new THREE.Mesh(new THREE.PlaneGeometry(gW, gH, 10, 6), netMat);
         backNet.position.set(0, gH / 2, side * gD);
-        const topNet = new THREE.Mesh(new THREE.PlaneGeometry(gW, gD, 8, 4), netMat);
+        const topNet = new THREE.Mesh(new THREE.PlaneGeometry(gW, gD, 10, 4), netMat);
         topNet.rotation.x = Math.PI / 2;
         topNet.position.set(0, gH, side * gD / 2);
-        const sideNetL = new THREE.Mesh(new THREE.PlaneGeometry(gD, gH, 4, 5), netMat);
+        const sideNetL = new THREE.Mesh(new THREE.PlaneGeometry(gD, gH, 4, 6), netMat);
         sideNetL.rotation.y = Math.PI / 2;
         sideNetL.position.set(-gW / 2, gH / 2, side * gD / 2);
         const sideNetR = sideNetL.clone(); sideNetR.position.x = gW / 2;
         goal.add(pL, pR, bar, backNet, topNet, sideNetL, sideNetR);
         scene.add(goal);
+
+        // Oyuncu kale direği çarpışmaları
+        colliders.push({ minX: fx - gW / 2 - 0.25, maxX: fx - gW / 2 + 0.25, minZ: gz - 0.25, maxZ: gz + 0.25 });
+        colliders.push({ minX: fx + gW / 2 - 0.25, maxX: fx + gW / 2 + 0.25, minZ: gz - 0.25, maxZ: gz + 0.25 });
       });
 
-      // Saha çevresi alçak tel örgü (Doğu tarafında giriş kapısı açık)
-      const fPostMat2 = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4 });
-      const fMeshMat2 = new THREE.MeshBasicMaterial({ color: 0xcbd5e1, wireframe: true, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
-      const fh = 1.9;
+      // Saha çevresi yüksek tel örgü + çelik direkler
+      const fPostMat2 = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 });
+      const fMeshMat2 = new THREE.MeshBasicMaterial({ color: 0xcbd5e1, wireframe: true, transparent: true, opacity: 0.38, side: THREE.DoubleSide });
       function addSoccerFence(x1, z1, x2, z2) {
         const len = Math.hypot(x2 - x1, z2 - z1);
         const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
         const ang = Math.atan2(x2 - x1, z2 - z1);
-        const pnl = new THREE.Mesh(new THREE.PlaneGeometry(len, fh, Math.max(2, Math.round(len)), 3), fMeshMat2);
+        const pnl = new THREE.Mesh(new THREE.PlaneGeometry(len, fh, Math.max(2, Math.round(len)), 6), fMeshMat2);
         pnl.position.set(mx, fh / 2 + 0.08, mz);
         pnl.rotation.y = ang + Math.PI / 2;
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.09, 0.09), fPostMat2);
-        rail.position.set(mx, fh + 0.08, mz);
-        rail.rotation.y = ang + Math.PI / 2;
-        scene.add(pnl, rail);
+        const topRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.11, 0.11), fPostMat2);
+        topRail.position.set(mx, fh + 0.08, mz);
+        topRail.rotation.y = ang + Math.PI / 2;
+        const midRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.07), fPostMat2);
+        midRail.position.set(mx, fh * 0.5 + 0.08, mz);
+        midRail.rotation.y = ang + Math.PI / 2;
+        scene.add(pnl, topRail, midRail);
+
+        // Dikey çelik destek direkleri
+        const postCount = Math.max(2, Math.round(len / 4.2) + 1);
+        for (let i = 0; i < postCount; i++) {
+          const frac = i / (postCount - 1);
+          const px = x1 + (x2 - x1) * frac;
+          const pz = z1 + (z2 - z1) * frac;
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, fh + 0.12, 8), fPostMat2);
+          post.position.set(px, fh / 2 + 0.08, pz);
+          post.castShadow = true;
+          scene.add(post);
+        }
+
         const isX = Math.abs(x2 - x1) >= Math.abs(z2 - z1);
         colliders.push({
           minX: Math.min(x1, x2) - (isX ? 0.15 : 0.4),
@@ -1630,36 +2094,198 @@
           maxZ: Math.max(z1, z2) + (isX ? 0.4 : 0.15)
         });
       }
-      const sx1 = fx - fw / 2 - 0.5, sx2 = fx + fw / 2 + 0.5;
-      const sz1 = fz - fd / 2 - 0.5, sz2 = fz + fd / 2 + 0.5;
-      addSoccerFence(sx1, sz1, sx2, sz1);         // Kuzey tel
-      addSoccerFence(sx1, sz2, sx2, sz2);         // Güney tel
-      addSoccerFence(sx1, sz1, sx1, sz2);         // Batı tel
-      addSoccerFence(sx2, sz1, sx2, fz - 1.7);    // Doğu üst tel
-      addSoccerFence(sx2, fz + 1.7, sx2, sz2);    // Doğu alt tel
+      addSoccerFence(sx1, sz1, sx2, sz1);               // Kuzey tel
+      addSoccerFence(sx1, sz2, sx2, sz2);               // Güney tel
+      addSoccerFence(sx1, sz1, sx1, sz2);               // Batı tel
+      addSoccerFence(sx2, sz1, sx2, fz - gateHalfW);    // Doğu üst tel
+      addSoccerFence(sx2, fz + gateHalfW, sx2, sz2);    // Doğu alt tel
+
+      // Giriş kapısının karşısındaki Batı tele monte dijital skor tablosu
+      const sbFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 1.85, 4.15),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 })
+      );
+      sbFrame.position.set(sx1 + 0.14, 3.55, fz);
+      scene.add(sbFrame);
+      const sbScreen = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.85, 1.6),
+        new THREE.MeshBasicMaterial({ map: pitchScoreTex })
+      );
+      sbScreen.rotation.y = Math.PI / 2;
+      sbScreen.position.set(sx1 + 0.25, 3.55, fz);
+      scene.add(sbScreen);
+      updatePitchScoreboard();
+
+      // Kapı üst kirişi (giriş çerçevesi)
+      const gateHeader = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, gateHalfW * 2 + 0.1), fPostMat2);
+      gateHeader.position.set(sx2, 2.55, fz);
+      scene.add(gateHeader);
+      const gateTopMesh = new THREE.Mesh(new THREE.PlaneGeometry(gateHalfW * 2, fh - 2.47, 4, 3), fMeshMat2);
+      gateTopMesh.rotation.y = Math.PI / 2;
+      gateTopMesh.position.set(sx2, 2.55 + (fh - 2.47) / 2, fz);
+      scene.add(gateTopMesh);
+
+      // Açılıp kapanabilen menteşeli halı saha kapısı
+      const gateW = gateHalfW * 2;
+      const gateH = 2.4;
+      pitchGatePivot.position.set(sx2, 0.08, fz - gateHalfW);
+      const gMesh = new THREE.Mesh(new THREE.PlaneGeometry(gateW, gateH, 4, 4), fMeshMat2);
+      gMesh.rotation.y = Math.PI / 2;
+      gMesh.position.set(0, gateH / 2, gateW / 2);
+      const gFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.55, roughness: 0.4 });
+      const gTop = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, gateW), gFrameMat);
+      gTop.position.set(0, gateH, gateW / 2);
+      const gBot = gTop.clone(); gBot.position.y = 0.08;
+      const gSideL = new THREE.Mesh(new THREE.BoxGeometry(0.09, gateH, 0.09), gFrameMat);
+      gSideL.position.set(0, gateH / 2, 0.04);
+      const gSideR = gSideL.clone(); gSideR.position.z = gateW - 0.04;
+      const gHandle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.36, 0.08), new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.4, roughness: 0.35 }));
+      gHandle.position.set(0, 1.15, gateW - 0.25);
+      pitchGatePivot.add(gMesh, gTop, gBot, gSideL, gSideR, gHandle);
+      scene.add(pitchGatePivot);
+      colliders.push(pitchGateCollider);
+
+      // Klasik siyah-beyaz futbol topu (santrada)
+      const bCv = document.createElement('canvas');
+      bCv.width = 256; bCv.height = 128;
+      const bctx = bCv.getContext('2d');
+      bctx.fillStyle = '#f8fafc';
+      bctx.fillRect(0, 0, bCv.width, bCv.height);
+      bctx.fillStyle = '#0f172a';
+      [
+        [32, 32], [96, 64], [160, 32], [224, 64],
+        [64, 100], [192, 100], [128, 12], [128, 116]
+      ].forEach(([px, py]) => {
+        bctx.beginPath();
+        for (let k = 0; k < 5; k++) {
+          const a = (k / 5) * Math.PI * 2 - Math.PI / 2;
+          const x = px + Math.cos(a) * 18;
+          const y = py + Math.sin(a) * 18;
+          if (k === 0) bctx.moveTo(x, y); else bctx.lineTo(x, y);
+        }
+        bctx.closePath();
+        bctx.fill();
+      });
+      const ballTex = new THREE.CanvasTexture(bCv);
+      soccerBall = new THREE.Mesh(
+        new THREE.SphereGeometry(ballR, 20, 16),
+        new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.42, metalness: 0.05 })
+      );
+      soccerBall.castShadow = true;
+      soccerBall.position.set(fx, PITCH_CFG.turfY + ballR, fz);
+      scene.add(soccerBall);
+
+      // Kırmızı kalenin (Kuzey) arkasında 3 basamaklı seyirci tribünü
+      const tribWood = new THREE.MeshStandardMaterial({ color: 0x9a6b3e, roughness: 0.82 });
+      const tribSteel = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.45 });
+      const tribW = 11.6;
+      [
+        { y: 0.45, z: sz1 - 2.05 },
+        { y: 1.05, z: sz1 - 3.05 },
+        { y: 1.65, z: sz1 - 4.05 }
+      ].forEach(tier => {
+        const bench = new THREE.Mesh(new THREE.BoxGeometry(tribW, 0.14, 0.72), tribWood);
+        bench.position.set(fx, tier.y, tier.z);
+        bench.castShadow = true;
+        bench.receiveShadow = true;
+        const base = new THREE.Mesh(new THREE.BoxGeometry(tribW - 0.3, tier.y, 0.46), tribSteel);
+        base.position.set(fx, tier.y / 2, tier.z);
+        scene.add(bench, base);
+      });
+      const backRail = new THREE.Mesh(new THREE.BoxGeometry(tribW, 0.09, 0.09), tribSteel);
+      backRail.position.set(fx, 2.55, sz1 - 4.48);
+      scene.add(backRail);
+      [-5.5, 0, 5.5].forEach(rx => {
+        const rPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 8), tribSteel);
+        rPost.position.set(fx + rx, 1.3, sz1 - 4.48);
+        scene.add(rPost);
+      });
+      colliders.push({ minX: fx - 6.0, maxX: fx + 6.0, minZ: sz1 - 4.8, maxZ: sz1 - 1.55 });
+
+      // Karşı takım: Kırmızı üstlü yapay zekalı futbolcu NPC (Kuzey yarı alan)
+      redNpc = new THREE.Group();
+      const rSkin = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.56 });
+      const rShirt = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
+      const rShorts = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.72 });
+      const rCleat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45 });
+      const rHair = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.8 });
+
+      const rLegL = new THREE.Group();
+      rLegL.position.set(-0.15, 0.86, 0);
+      const rLegLM = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.072, 0.8, 12), rShorts);
+      rLegLM.position.y = -0.4;
+      const rShoeL = new THREE.Mesh(new THREE.SphereGeometry(0.092, 10, 8), rCleat);
+      rShoeL.scale.set(0.9, 0.55, 1.5);
+      rShoeL.position.set(0, -0.82, 0.06);
+      rLegL.add(rLegLM, rShoeL);
+
+      const rLegR = rLegL.clone();
+      rLegR.position.x = 0.15;
+
+      const rTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.21, 0.68, 16), rShirt);
+      rTorso.scale.set(1.15, 1, 0.7);
+      rTorso.position.y = 1.24;
+      rTorso.castShadow = true;
+
+      const rHead = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 14), rSkin);
+      rHead.position.y = 1.84;
+      rHead.castShadow = true;
+      const rCap = new THREE.Mesh(new THREE.SphereGeometry(0.23, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), rHair);
+      rCap.position.set(0, 1.88, -0.02);
+
+      const rArmL = new THREE.Group();
+      rArmL.position.set(-0.34, 1.48, 0);
+      const rArmLM = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.54, 12), rShirt);
+      rArmLM.position.y = -0.26;
+      const rHandL = new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), rSkin);
+      rHandL.position.y = -0.54;
+      rArmL.add(rArmLM, rHandL);
+
+      const rArmR = rArmL.clone();
+      rArmR.position.x = 0.34;
+
+      redNpc.add(rLegL, rLegR, rTorso, rHead, rCap, rArmL, rArmR);
+      redNpc.position.set(fx, PITCH_CFG.turfY, fz - 5.2);
+      scene.add(redNpc);
+      redNpcAnim = { legL: rLegL, legR: rLegR, armL: rArmL, armR: rArmR };
     }
 
-    // Ağaçlar (4 yanda doğal dağılım)
+    // Ağaçlar (yuvarlatılmış organik yapraklı gerçekçi ağaçlar) — gövde çarpışmalı
     function addTree(x, z) {
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6d4223, roughness: 0.92 });
       const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.36, 1.8, 8),
-        new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.9 })
+        new THREE.CylinderGeometry(0.24, 0.42, 2.0, 14),
+        trunkMat
       );
-      trunk.position.set(x, 0.9, z);
+      trunk.position.set(x, 1.0, z);
       trunk.castShadow = true;
-      const foliage1 = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(1.45, 0),
-        new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.8 })
-      );
-      foliage1.position.set(x, 2.55, z);
-      foliage1.castShadow = true;
-      const foliage2 = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(1.0, 0),
-        new THREE.MeshStandardMaterial({ color: 0x43a047, roughness: 0.8 })
-      );
-      foliage2.position.set(x + 0.4, 3.35, z - 0.25);
-      foliage2.castShadow = true;
-      scene.add(trunk, foliage1, foliage2);
+
+      const rootFlare = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.56, 0.35, 14), trunkMat);
+      rootFlare.position.set(x, 0.18, z);
+
+      const leafDark = new THREE.MeshStandardMaterial({ color: 0x226b2a, roughness: 0.85 });
+      const leafMid = new THREE.MeshStandardMaterial({ color: 0x2e8b38, roughness: 0.82 });
+      const leafLight = new THREE.MeshStandardMaterial({ color: 0x4caf50, roughness: 0.8 });
+
+      const c1 = new THREE.Mesh(new THREE.SphereGeometry(1.38, 16, 12), leafDark);
+      c1.scale.set(1.12, 0.86, 1.08);
+      c1.position.set(x, 2.75, z);
+      c1.castShadow = true;
+
+      const c2 = new THREE.Mesh(new THREE.SphereGeometry(1.05, 14, 12), leafMid);
+      c2.position.set(x + 0.65, 3.05, z + 0.4);
+      c2.castShadow = true;
+
+      const c3 = new THREE.Mesh(new THREE.SphereGeometry(0.98, 14, 12), leafMid);
+      c3.position.set(x - 0.6, 2.95, z - 0.45);
+      c3.castShadow = true;
+
+      const c4 = new THREE.Mesh(new THREE.SphereGeometry(0.88, 14, 12), leafLight);
+      c4.position.set(x + 0.1, 3.85, z - 0.15);
+      c4.castShadow = true;
+
+      scene.add(trunk, rootFlare, c1, c2, c3, c4);
+      colliders.push({ minX: x - 0.58, maxX: x + 0.58, minZ: z - 0.58, maxZ: z + 0.58 });
     }
 
     [
@@ -1667,9 +2293,10 @@
       [-38, -38], [38, -38], [-38, 38], [38, 38],
       [-45, -45], [45, -45], [-45, 45], [45, 45],
       [-28, -46], [28, -46], [-28, 46], [28, 46],
-      [-46, -28], [-46, 28], [46, -28], [46, 28]
+      [-46, 28], [46, -28], [46, 28]
     ].forEach(([x, z]) => addTree(x, z));
 
+    // Sokak / elektrik direkleri — çarpışmalı
     function addLamp(x, z) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 4.2, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
       pole.position.set(x, 2.1, z);
@@ -1677,11 +2304,105 @@
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
       bulb.position.set(x, 4.3, z);
       scene.add(pole, bulb);
+      colliders.push({ minX: x - 0.36, maxX: x + 0.36, minZ: z - 0.36, maxZ: z + 0.36 });
     }
     [
       [-5.2, -5.2], [5.2, -5.2], [-5.2, 5.2], [5.2, 5.2],
       [-23, -23], [23, -23], [-23, 23], [23, 23]
     ].forEach(([x, z]) => addLamp(x, z));
+
+    // Gökyüzünde uçan kuş sürüleri (kanat çırpan 3D kuşlar)
+    const skyBirds = [];
+    const birdMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, side: THREE.DoubleSide });
+    const birdFlocks = [
+      { cx: 0, cz: 0, y: 22, r: 22, count: 6, speed: 0.28 },
+      { cx: -20, cz: 18, y: 28, r: 16, count: 5, speed: -0.32 },
+      { cx: 22, cz: -18, y: 33, r: 19, count: 5, speed: 0.25 }
+    ];
+    birdFlocks.forEach(flock => {
+      for (let i = 0; i < flock.count; i++) {
+        const bg = new THREE.Group();
+        const bBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.55), birdMat);
+        bg.add(bBody);
+        const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.04, 0.32), birdMat);
+        wingL.position.set(-0.38, 0.02, 0);
+        const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.04, 0.32), birdMat);
+        wingR.position.set(0.38, 0.02, 0);
+        bg.add(wingL, wingR);
+        bg.userData = {
+          cx: flock.cx + (Math.random() - 0.5) * 4,
+          cz: flock.cz + (Math.random() - 0.5) * 4,
+          radius: flock.r + (Math.random() - 0.5) * 4,
+          baseY: flock.y + (Math.random() - 0.5) * 2.5,
+          angle: (i / flock.count) * Math.PI * 2 + Math.random() * 0.4,
+          speed: flock.speed * (0.9 + Math.random() * 0.2),
+          flapSpeed: 6.5 + Math.random() * 2.5,
+          phase: Math.random() * Math.PI * 2,
+          wingL,
+          wingR
+        };
+        scene.add(bg);
+        skyBirds.push(bg);
+      }
+    });
+
+    // Havadan geçen yolcu uçağı (her 5–10 dakikada bir geçer: 300–600 sn)
+    const skyPlane = new THREE.Group();
+    const planeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.2 });
+    const planeAccentMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+    const planeDarkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 });
+    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.95, 11.5, 14), planeWhiteMat);
+    fuselage.rotation.x = Math.PI / 2;
+    skyPlane.add(fuselage);
+    const planeNose = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.4, 14), planeWhiteMat);
+    planeNose.rotation.x = Math.PI / 2;
+    planeNose.position.z = 6.95;
+    skyPlane.add(planeNose);
+    const tailCone = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.6, 14), planeWhiteMat);
+    tailCone.rotation.x = -Math.PI / 2;
+    tailCone.position.z = -7.05;
+    skyPlane.add(tailCone);
+    const cockpitGlass = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.42, 0.9), planeDarkMat);
+    cockpitGlass.position.set(0, 0.65, 5.6);
+    skyPlane.add(cockpitGlass);
+    const mainWing = new THREE.Mesh(new THREE.BoxGeometry(16.5, 0.26, 2.5), planeWhiteMat);
+    mainWing.position.set(0, -0.15, 0.6);
+    skyPlane.add(mainWing);
+    [-3.4, 3.4].forEach(ex => {
+      const engine = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.46, 2.2, 12), new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.6, roughness: 0.3 }));
+      engine.rotation.x = Math.PI / 2;
+      engine.position.set(ex, -0.68, 0.9);
+      skyPlane.add(engine);
+    });
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.2, 2.2), planeAccentMat);
+    tailFin.position.set(0, 1.8, -5.8);
+    skyPlane.add(tailFin);
+    const hStab = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.18, 1.3), planeWhiteMat);
+    hStab.position.set(0, 0.2, -5.9);
+    skyPlane.add(hStab);
+    const planeNavLightL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    planeNavLightL.position.set(-8.2, -0.15, 0.6);
+    const planeNavLightR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+    planeNavLightR.position.set(8.2, -0.15, 0.6);
+    skyPlane.add(planeNavLightL, planeNavLightR);
+    // Uçak izi (contrail)
+    const contrailMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32 });
+    const trailL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.9, 26, 8), contrailMat);
+    trailL.rotation.x = Math.PI / 2;
+    trailL.position.set(-3.4, -0.6, -14.5);
+    const trailR = trailL.clone();
+    trailR.position.x = 3.4;
+    skyPlane.add(trailL, trailR);
+    skyPlane.visible = false;
+    scene.add(skyPlane);
+
+    const planeState = {
+      active: false,
+      timer: 300 + Math.random() * 300, // 5–10 dakika (300–600 sn)
+      dirX: 1,
+      dirZ: 0,
+      speed: 32
+    };
 
     // Çevre yolunda hareket eden 4 gerçekçi araba (kapılar, tekerlekler, jantlar, aynalar, camlar)
     const cars = [];
@@ -1892,80 +2613,99 @@
     const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
     const shoeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5 });
 
-    // Gövde (ceket + gömlek yakası + kravat)
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.05, 0.46), jacketMat);
-    torso.position.y = 1.42;
+    // Gövde (şekilli ceket + kalça + gömlek yakası + kravat — yuvarlatılmış)
+    const pHips = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.28, 0.24, 18), pantsMat);
+    pHips.scale.set(1.12, 1, 0.72);
+    pHips.position.y = 0.94;
+    player.add(pHips);
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.29, 0.88, 22), jacketMat);
+    torso.scale.set(1.16, 1, 0.68);
+    torso.position.y = 1.46;
     torso.castShadow = true;
     player.add(torso);
 
-    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.48), shirtMat);
-    collar.position.set(0, 1.82, 0.01);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.21, 0.16, 16), shirtMat);
+    collar.position.set(0, 1.88, 0.02);
     player.add(collar);
 
-    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.55, 0.05), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
-    tie.position.set(0, 1.56, 0.24);
+    const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.055, 0.48, 8), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+    tie.scale.set(1.1, 1, 0.35);
+    tie.position.set(0, 1.6, 0.25);
     player.add(tie);
 
     // Boyun & Baş + Saç + Kulak + Burun (1. şahısta görüşü kapatmaması için gizlenir; gövde görünür)
     const headGroup = new THREE.Group();
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.2, 10), skinMat);
-    neck.position.y = 2.0;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.22, 14), skinMat);
+    neck.position.y = 2.02;
     headGroup.add(neck);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 18), skinMat);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 22, 20), skinMat);
+    head.scale.set(0.92, 1.06, 0.96);
     head.position.y = 2.34;
     head.castShadow = true;
     headGroup.add(head);
 
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.385, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
-    hair.position.set(0, 2.37, -0.03);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.335, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+    hair.scale.set(0.93, 1.05, 0.99);
+    hair.position.set(0, 2.38, -0.02);
     headGroup.add(hair);
 
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.1), skinMat);
-    nose.position.set(0, 2.32, 0.36);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), skinMat);
+    nose.scale.set(0.9, 1.2, 1.35);
+    nose.position.set(0, 2.32, 0.305);
     headGroup.add(nose);
 
-    [-0.36, 0.36].forEach(ex => {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), skinMat);
-      ear.position.set(ex, 2.34, 0);
+    [-0.295, 0.295].forEach(ex => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 10), skinMat);
+      ear.scale.set(0.6, 1.15, 0.9);
+      ear.position.set(ex, 2.34, -0.01);
       headGroup.add(ear);
     });
 
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeMat);
-    const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeMat);
-    eyeL.position.set(-0.12, 2.38, 0.32);
-    eyeR.position.set(0.12, 2.38, 0.32);
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), eyeMat);
+    const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), eyeMat);
+    eyeL.position.set(-0.105, 2.38, 0.28);
+    eyeR.position.set(0.105, 2.38, 0.28);
     headGroup.add(eyeL, eyeR);
     headGroup.visible = false;
     player.add(headGroup);
 
-    // Bacaklar & Ayakkabılar
+    // Yuvarlatılmış Bacaklar & Ayakkabılar
     const legL = new THREE.Group();
-    legL.position.set(-0.2, 0.88, 0);
-    const legLMesh = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.78, 0.32), pantsMat);
-    legLMesh.position.y = -0.39;
-    legLMesh.castShadow = true;
-    const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.16, 0.44), shoeMat);
-    shoeL.position.set(0, -0.82, 0.06);
-    legL.add(legLMesh, shoeL);
+    legL.position.set(-0.19, 0.88, 0);
+    const thighL = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.11, 0.44, 16), pantsMat);
+    thighL.position.y = -0.22;
+    thighL.castShadow = true;
+    const calfL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.38, 16), pantsMat);
+    calfL.position.y = -0.6;
+    calfL.castShadow = true;
+    const shoeL = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), shoeMat);
+    shoeL.scale.set(0.95, 0.55, 1.6);
+    shoeL.position.set(0, -0.82, 0.07);
+    legL.add(thighL, calfL, shoeL);
 
     const legR = legL.clone();
-    legR.position.x = 0.2;
+    legR.position.x = 0.19;
     player.add(legL, legR);
 
-    // Kollar & Eller
+    // Yuvarlatılmış Kollar, Omuzlar & Eller
     const armL = new THREE.Group();
-    armL.position.set(-0.55, 1.82, 0);
-    const armLMesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.74, 0.26), jacketMat);
-    armLMesh.position.y = -0.37;
-    armLMesh.castShadow = true;
-    const handL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), skinMat);
-    handL.position.y = -0.78;
-    armL.add(armLMesh, handL);
+    armL.position.set(-0.48, 1.78, 0);
+    const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), jacketMat);
+    const upperArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.09, 0.4, 14), jacketMat);
+    upperArmL.position.y = -0.2;
+    upperArmL.castShadow = true;
+    const forearmL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.078, 0.34, 14), jacketMat);
+    forearmL.position.y = -0.54;
+    forearmL.castShadow = true;
+    const handL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), skinMat);
+    handL.position.y = -0.74;
+    armL.add(shoulderL, upperArmL, forearmL, handL);
 
     const armR = armL.clone();
-    armR.position.x = 0.55;
+    armR.position.x = 0.48;
     player.add(armL, armR);
 
     scene.add(player);
@@ -2000,6 +2740,7 @@
       knockdownPhase = 'falling';
       knockdownTimer = 0;
       if (knockdownToast) knockdownToast.classList.remove('hidden');
+      if (typeof damagePlayer === 'function') damagePlayer(35);
     }
 
     function updateCursorState() {
@@ -2342,44 +3083,93 @@
       interiorGroup.add(pic);
     });
 
-    // Sorumlu Kişi (NPC)
+    // Sorumlu Kişi (NPC) — yuvarlatılmış, gerçekçi insan modeli
     const interiorNpc = new THREE.Group();
     interiorNpc.position.set(0, 0, -3.35);
     interiorGroup.add(interiorNpc);
 
-    const npcUniformMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.6 });
-    const npcSkinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 });
-    const npcPantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+    const npcUniformMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.55 });
+    const npcSkinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.58 });
+    const npcPantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.68 });
+    const npcShoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 });
+    const npcHairMat = new THREE.MeshStandardMaterial({ color: 0x3b2f2f, roughness: 0.8 });
 
-    const nLegL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.85, 0.26), npcPantsMat);
-    nLegL.position.set(-0.18, 0.425, 0);
-    interiorNpc.add(nLegL);
-    const nLegR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.85, 0.26), npcPantsMat);
-    nLegR.position.set(0.18, 0.425, 0);
-    interiorNpc.add(nLegR);
+    [-0.17, 0.17].forEach(lx => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.095, 0.82, 16), npcPantsMat);
+      leg.position.set(lx, 0.47, 0);
+      const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 10), npcShoeMat);
+      shoe.scale.set(0.95, 0.55, 1.55);
+      shoe.position.set(lx, 0.06, 0.06);
+      interiorNpc.add(leg, shoe);
+    });
 
-    const nTorso = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.92, 0.42), npcUniformMat);
-    nTorso.position.set(0, 1.32, 0);
+    // Kalça / bel & şekilli gövde
+    const nHips = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.25, 0.22, 18), npcPantsMat);
+    nHips.scale.set(1.12, 1, 0.72);
+    nHips.position.set(0, 0.92, 0);
+    interiorNpc.add(nHips);
+
+    const nTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.25, 0.82, 20), npcUniformMat);
+    nTorso.scale.set(1.18, 1, 0.68);
+    nTorso.position.set(0, 1.4, 0);
     interiorNpc.add(nTorso);
 
-    const nArmL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.2), npcUniformMat);
-    nArmL.position.set(-0.5, 1.28, 0);
-    interiorNpc.add(nArmL);
-    const nArmR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.2), npcUniformMat);
-    nArmR.position.set(0.5, 1.28, 0);
-    interiorNpc.add(nArmR);
+    // Yaka ve göğüs rozeti
+    const nCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.14, 16), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }));
+    nCollar.position.set(0, 1.82, 0.02);
+    interiorNpc.add(nCollar);
+    const nBadge = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.02, 14), new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7, roughness: 0.25 }));
+    nBadge.rotation.x = Math.PI / 2;
+    nBadge.position.set(0.18, 1.58, 0.21);
+    interiorNpc.add(nBadge);
 
-    const nHead = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 16), npcSkinMat);
-    nHead.position.set(0, 2.12, 0);
-    interiorNpc.add(nHead);
-    const nHair = new THREE.Mesh(new THREE.SphereGeometry(0.33, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.MeshStandardMaterial({ color: 0x3b2f2f }));
-    nHair.position.set(0, 2.16, -0.03);
-    interiorNpc.add(nHair);
-    [-0.1, 0.1].forEach(ex => {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
-      eye.position.set(ex, 2.14, 0.29);
-      interiorNpc.add(eye);
+    // Omuz, kollar ve eller
+    [-0.43, 0.43].forEach(ax => {
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 12), npcUniformMat);
+      shoulder.position.set(ax, 1.7, 0);
+      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.082, 0.64, 14), npcUniformMat);
+      upperArm.position.set(ax * 1.03, 1.38, 0);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), npcSkinMat);
+      hand.position.set(ax * 1.04, 1.02, 0.02);
+      interiorNpc.add(shoulder, upperArm, hand);
     });
+
+    // Boyun, baş, saç, kulaklar, burun, gözler & gülümseme
+    const nNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.12, 0.2, 14), npcSkinMat);
+    nNeck.position.set(0, 1.9, 0);
+    interiorNpc.add(nNeck);
+
+    const nHead = new THREE.Mesh(new THREE.SphereGeometry(0.28, 22, 20), npcSkinMat);
+    nHead.scale.set(0.92, 1.06, 0.96);
+    nHead.position.set(0, 2.18, 0);
+    interiorNpc.add(nHead);
+
+    const nHair = new THREE.Mesh(new THREE.SphereGeometry(0.295, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), npcHairMat);
+    nHair.scale.set(0.93, 1.05, 0.99);
+    nHair.position.set(0, 2.22, -0.02);
+    interiorNpc.add(nHair);
+
+    [-0.255, 0.255].forEach(ex => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), npcSkinMat);
+      ear.scale.set(0.6, 1.15, 0.9);
+      ear.position.set(ex, 2.17, -0.01);
+      interiorNpc.add(ear);
+    });
+    const nNose = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), npcSkinMat);
+    nNose.scale.set(0.9, 1.2, 1.35);
+    nNose.position.set(0, 2.16, 0.265);
+    interiorNpc.add(nNose);
+    [-0.088, 0.088].forEach(ex => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+      eye.position.set(ex, 2.21, 0.242);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.016, 0.02), npcHairMat);
+      brow.position.set(ex, 2.26, 0.245);
+      interiorNpc.add(eye, brow);
+    });
+    const nSmile = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.01, 6, 12, Math.PI), new THREE.MeshBasicMaterial({ color: 0x9a3412 }));
+    nSmile.rotation.z = Math.PI;
+    nSmile.position.set(0, 2.09, 0.248);
+    interiorNpc.add(nSmile);
 
     const interiorMarker = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.22, 0),
@@ -2425,14 +3215,360 @@
     exitMat.position.set(0, 0.02, 4.95);
     interiorGroup.add(exitMat);
 
-    // İç mekan durum değişkenleri
+    // =========================================================================
+    // 7C. 2+1 EVİMİZ (OTURMA ODASI, 2 YATAK ODASI, MUTFAK, BUZDOLABI, TUVALET),
+    //     CAN SİSTEMİ, ÖLÜNCE YATAKTAN DOĞMA & SAAT / GECE-GÜNDÜZ DÖNGÜSÜ
+    // =========================================================================
+    const HOME_ORIGIN = { x: 200, z: 400 };
+    const HOME_DOOR = { x: 34.4, z: 15 };
+    const homeGroup = new THREE.Group();
+    homeGroup.position.set(HOME_ORIGIN.x, 0, HOME_ORIGIN.z);
+    scene.add(homeGroup);
+
+    // Parke zemin + mutfak/banyo seramik alanları
+    const homeFloorWood = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 14),
+      new THREE.MeshStandardMaterial({ color: 0xc2986b, roughness: 0.7 })
+    );
+    homeFloorWood.rotation.x = -Math.PI / 2;
+    homeFloorWood.receiveShadow = true;
+    homeGroup.add(homeFloorWood);
+
+    const homeKitchenTile = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.2, 6.2),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 })
+    );
+    homeKitchenTile.rotation.x = -Math.PI / 2;
+    homeKitchenTile.position.set(4.3, 0.015, 3.8);
+    homeGroup.add(homeKitchenTile);
+
+    const homeBathTile = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.4, 5.2),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4 })
+    );
+    homeBathTile.rotation.x = -Math.PI / 2;
+    homeBathTile.position.set(5.7, 0.015, -4.3);
+    homeGroup.add(homeBathTile);
+
+    // Tavan & sıcak, göz yormayan iç mekan aydınlatmaları
+    const homeCeiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 14),
+      new THREE.MeshStandardMaterial({ color: 0xd8d3cb, roughness: 0.95 })
+    );
+    homeCeiling.rotation.x = Math.PI / 2;
+    homeCeiling.position.y = 4.6;
+    homeGroup.add(homeCeiling);
+
+    const homeLightMain = new THREE.PointLight(0xffedd5, 0.68, 32);
+    homeLightMain.position.set(0, 4.0, 1.0);
+    homeGroup.add(homeLightMain);
+    const homeLightBed = new THREE.PointLight(0xfde68a, 0.42, 18);
+    homeLightBed.position.set(-4.2, 3.8, -3.5);
+    homeGroup.add(homeLightBed);
+
+    // Dış & iç duvarlar (göz almayan sıcak greige / taş tonları)
+    const hWallMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.92 });
+    const hInnerMat = new THREE.MeshStandardMaterial({ color: 0xc7bfb2, roughness: 0.92 });
+    [
+      [16, 4.6, 0.25, 0, 2.3, -7],
+      [16, 4.6, 0.25, 0, 2.3, 7],
+      [0.25, 4.6, 14, -8, 2.3, 0],
+      [0.25, 4.6, 14, 8, 2.3, 0]
+    ].forEach(([w, h, d, x, y, z]) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hWallMat);
+      m.position.set(x, y, z);
+      homeGroup.add(m);
+    });
+
+    // İç oda bölme duvarları (açık kapı boşluklu)
+    function addHomeWall(w, d, x, z) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 4.2, d), hInnerMat);
+      m.position.set(x, 2.1, z);
+      homeGroup.add(m);
+    }
+    addHomeWall(4.8, 0.2, -5.6, -1.2); // Yatak odası 1 ön duvar (kapı boşluğu sağda)
+    addHomeWall(3.2, 0.2, 0.4, -1.2);  // Yatak odası 2 ön duvar
+    addHomeWall(3.8, 0.2, 6.0, -1.2);  // Banyo ön duvar
+    addHomeWall(0.2, 5.8, -1.5, -4.1); // Yatak odası 1 / 2 arası
+    addHomeWall(0.2, 5.8, 3.4, -4.1);  // Yatak odası 2 / Banyo arası
+
+    // --- OTURMA ODASI (Güney-Batı) ---
+    const rug = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.0), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.95 }));
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.set(-4.3, 0.02, 3.2);
+    homeGroup.add(rug);
+
+    const sofaMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+    const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.52, 1.05), sofaMat);
+    sofaBase.position.set(-4.3, 0.26, 4.4);
+    const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.72, 0.26), sofaMat);
+    sofaBack.position.set(-4.3, 0.72, 4.82);
+    const sofaArmL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.55, 1.05), sofaMat);
+    sofaArmL.position.set(-5.95, 0.5, 4.4);
+    const sofaArmR = sofaArmL.clone(); sofaArmR.position.x = -2.65;
+    homeGroup.add(sofaBase, sofaBack, sofaArmL, sofaArmR);
+
+    const coffeeTable = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.42, 0.95), new THREE.MeshStandardMaterial({ color: 0x7c5a3b, roughness: 0.6 }));
+    coffeeTable.position.set(-4.3, 0.21, 3.15);
+    homeGroup.add(coffeeTable);
+
+    const tvStand = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.65, 0.55), new THREE.MeshStandardMaterial({ color: 0x451a03 }));
+    tvStand.position.set(-4.3, 0.325, 0.55);
+    const tvScreen = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.25, 0.08), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 }));
+    tvScreen.position.set(-4.3, 1.38, 0.55);
+    homeGroup.add(tvStand, tvScreen);
+
+    // --- MUTFAK & BUZDOLABI (Güney-Doğu) ---
+    const counterMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+    const counterTopMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35 });
+    const kCounter = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.95, 0.9), counterMat);
+    kCounter.position.set(5.4, 0.475, 6.2);
+    const kTop = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.08, 0.96), counterTopMat);
+    kTop.position.set(5.4, 0.97, 6.2);
+    const stove = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.04, 0.72), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+    stove.position.set(4.5, 1.02, 6.2);
+    homeGroup.add(kCounter, kTop, stove);
+
+    // Yemek masası & 2 sandalye
+    const dTable = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.85, 1.2), new THREE.MeshStandardMaterial({ color: 0x92400e }));
+    dTable.position.set(4.2, 0.425, 3.3);
+    homeGroup.add(dTable);
+    [2.3, 4.3].forEach(cz => {
+      const ch = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.52, 0.52), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+      ch.position.set(4.2, 0.26, cz);
+      homeGroup.add(ch);
+    });
+
+    // Buzdolabı (Etkileşimli: +25 Can)
+    const fridge = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 2.35, 0.95),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.55, roughness: 0.25 })
+    );
+    fridge.position.set(7.1, 1.175, 0.6);
+    const fridgeHandle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.7, 0.08), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+    fridgeHandle.position.set(6.52, 1.38, 0.38);
+    homeGroup.add(fridge, fridgeHandle);
+
+    // --- YATAK ODASI 1: BİZİM ODA & YATAK (Kuzey-Batı — Doğma Noktası) ---
+    const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.42, 3.0), new THREE.MeshStandardMaterial({ color: 0x6b4f35 }));
+    bedFrame.position.set(-5.7, 0.21, -4.9);
+    const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.28, 2.8), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+    mattress.position.set(-5.7, 0.56, -4.9);
+    const blanket = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.16, 1.95), new THREE.MeshStandardMaterial({ color: 0x2563eb }));
+    blanket.position.set(-5.7, 0.72, -4.4);
+    const pillow1 = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.18, 0.48), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+    pillow1.position.set(-6.2, 0.78, -5.95);
+    const pillow2 = pillow1.clone(); pillow2.position.x = -5.2;
+    const wardrobe = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.6, 0.8), new THREE.MeshStandardMaterial({ color: 0x7c5a3b }));
+    wardrobe.position.set(-2.9, 1.3, -6.4);
+    homeGroup.add(bedFrame, mattress, blanket, pillow1, pillow2, wardrobe);
+
+    // --- YATAK ODASI 2: MİSAFİR / ÇALIŞMA ODASI (Kuzey-Orta) ---
+    const bed2Frame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.4, 2.5), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+    bed2Frame.position.set(-0.3, 0.2, -5.3);
+    const bed2Matt = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.24, 2.35), new THREE.MeshStandardMaterial({ color: 0xfef08a }));
+    bed2Matt.position.set(-0.3, 0.5, -5.3);
+    const desk2 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.82, 0.75), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+    desk2.position.set(2.1, 0.41, -6.2);
+    homeGroup.add(bed2Frame, bed2Matt, desk2);
+
+    // --- TUVALET / BANYO (Kuzey-Doğu) ---
+    const toiletBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.46, 12), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    toiletBase.position.set(4.5, 0.23, -6.0);
+    const toiletTank = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.62, 0.26), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    toiletTank.position.set(4.5, 0.68, -6.38);
+    const bSink = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.85, 0.5), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+    bSink.position.set(6.1, 0.425, -6.45);
+    const showerGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 2.4, 1.9),
+      new THREE.MeshStandardMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.4 })
+    );
+    showerGlass.position.set(6.3, 1.2, -3.5);
+    homeGroup.add(toiletBase, toiletTank, bSink, showerGlass);
+
+    // Güney Çıkış Kapısı (2+1 Ev)
+    const hExitDoor = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.8, 0.14), new THREE.MeshStandardMaterial({ color: 0x7c2d12 }));
+    hExitDoor.position.set(0, 1.4, 6.82);
+    const hExitMat = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.2, 1.2),
+      new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35 })
+    );
+    hExitMat.rotation.x = -Math.PI / 2;
+    hExitMat.position.set(0, 0.02, 5.95);
+    const hExitSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.5, 0.48),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(exitSignCanvas) })
+    );
+    hExitSign.position.set(0, 3.35, 6.76);
+    hExitSign.rotation.y = Math.PI;
+    homeGroup.add(hExitDoor, hExitMat, hExitSign);
+
+    // İç mekan, Ev, Can & Saat durum değişkenleri
     let insideProfession = null;
+    let insideHome = false;
+    let nearbyHomeDoor = false;
+    let homeTarget = null;
     let savedCityState = null;
     let interiorTarget = null;
-    const askedQuestions = {}; // { [profId]: Set<number> }
+    const askedQuestions = {};
+
+    let playerHealth = 100;
+    const MAX_HEALTH = 100;
+    let gameHour = 10.25; // Başlangıç: 10:15 (sabah güneşi)
+
+    const clockDisplay = document.getElementById('clock-display');
+    const skipHourBtn = document.getElementById('skip-hour-btn');
+    const healthText = document.getElementById('health-text');
+    const healthBar = document.getElementById('health-bar');
+    const damageFlash = document.getElementById('damage-flash');
+    const infoToast = document.getElementById('info-toast');
+    let infoToastTimer = null;
+
+    function showInfoToast(msg, ms = 2600) {
+      if (!infoToast) return;
+      infoToast.textContent = msg;
+      infoToast.classList.remove('hidden');
+      if (infoToastTimer) clearTimeout(infoToastTimer);
+      infoToastTimer = setTimeout(() => infoToast.classList.add('hidden'), ms);
+    }
+
+    function updateHealthUI() {
+      if (healthText) healthText.textContent = `${Math.round(playerHealth)}/${MAX_HEALTH}`;
+      if (healthBar) {
+        const pct = Math.max(0, Math.min(100, (playerHealth / MAX_HEALTH) * 100));
+        healthBar.style.width = `${pct}%`;
+        healthBar.className = `h-full transition-all duration-300 ${pct > 55 ? 'bg-emerald-500' : pct > 25 ? 'bg-amber-500' : 'bg-rose-600'}`;
+      }
+    }
+    updateHealthUI();
+
+    function updateDayNightCycle(hour) {
+      const hh = Math.floor(hour) % 24;
+      const mm = Math.floor((hour - Math.floor(hour)) * 60);
+      if (clockDisplay) {
+        const icon = (hh >= 6 && hh < 18) ? '☀️' : (hh >= 18 && hh < 20) ? '🌇' : '🌙';
+        clockDisplay.textContent = `${icon} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+      }
+
+      // Günlük ışık faktörü (0 = tam gece, 1 = tam gündüz)
+      const sunAngle = ((hour - 6) / 12) * Math.PI; // 06:00=0, 12:00=π/2, 18:00=π
+      const dayFactor = Math.max(0, Math.min(1, Math.sin(sunAngle) * 1.25));
+      const sunsetFactor = Math.max(0, 1 - Math.abs(Math.sin(sunAngle)) * 2.2) * ((hour > 5 && hour < 20) ? 1 : 0);
+
+      const skyDay = new THREE.Color(0x9bd7f5);
+      const skyNight = new THREE.Color(0x0b1120);
+      const skySunset = new THREE.Color(0xfb923c);
+      const skyCol = skyNight.clone().lerp(skyDay, dayFactor).lerp(skySunset, sunsetFactor * 0.55);
+
+      scene.background.copy(skyCol);
+      if (scene.fog) scene.fog.color.copy(skyCol.clone().lerp(new THREE.Color(0xcbd5e1), dayFactor * 0.5));
+      if (typeof skyDome !== 'undefined' && skyDome.material) {
+        skyDome.material.color.copy(new THREE.Color(0x1e293b).lerp(new THREE.Color(0xffffff), Math.max(0.15, dayFactor)));
+      }
+      if (typeof dirLight !== 'undefined') {
+        dirLight.intensity = 0.14 + dayFactor * 0.92;
+        dirLight.position.set(Math.cos(sunAngle) * 70, Math.max(12, Math.sin(sunAngle) * 75), 42);
+        dirLight.color.copy(new THREE.Color(0x64748b).lerp(new THREE.Color(0xfff6e5), dayFactor).lerp(new THREE.Color(0xfdba74), sunsetFactor * 0.6));
+      }
+      if (typeof hemiLight !== 'undefined') {
+        hemiLight.intensity = 0.24 + dayFactor * 0.64;
+      }
+      if (typeof sunDisk !== 'undefined') {
+        sunDisk.visible = dayFactor > 0.08;
+        sunDisk.position.set(Math.cos(sunAngle) * 140, Math.max(8, Math.sin(sunAngle) * 125), -110);
+      }
+    }
+    updateDayNightCycle(gameHour);
+
+    if (skipHourBtn) {
+      skipHourBtn.addEventListener('click', () => {
+        gameHour = (gameHour + 3) % 24;
+        updateDayNightCycle(gameHour);
+      });
+    }
+
+    function damagePlayer(amount) {
+      playerHealth = Math.max(0, playerHealth - amount);
+      updateHealthUI();
+      if (damageFlash) {
+        damageFlash.classList.remove('opacity-0');
+        damageFlash.classList.add('opacity-100');
+        setTimeout(() => {
+          damageFlash.classList.remove('opacity-100');
+          damageFlash.classList.add('opacity-0');
+        }, 280);
+      }
+      if (playerHealth <= 0) {
+        respawnAtHomeBed();
+      }
+    }
+
+    function respawnAtHomeBed() {
+      insideProfession = null;
+      insideHome = true;
+      interiorTarget = null;
+      homeTarget = null;
+      knockdownPhase = 'none';
+      knockdownTimer = 0;
+      fallTilt = 0;
+      player.rotation.x = 0;
+      if (knockdownToast) knockdownToast.classList.add('hidden');
+
+      playerHealth = MAX_HEALTH;
+      updateHealthUI();
+      savedCityState = { x: HOME_DOOR.x - 1.2, z: HOME_DOOR.z, yaw: Math.PI / 2, pitch: -0.04 };
+      player.position.set(HOME_ORIGIN.x - 3.9, 0, HOME_ORIGIN.z - 4.4);
+      camYaw = Math.PI * 0.4;
+      camPitch = -0.06;
+
+      const exitBtn = document.getElementById('exit-building-btn');
+      if (exitBtn) exitBtn.classList.remove('hidden');
+      const mmWrap = document.getElementById('minimap-panel');
+      if (mmWrap) mmWrap.classList.add('opacity-60');
+      showInfoToast('💀 Bayıldın! Evindeki yatakta uyandın (Can: 100/100)', 3600);
+    }
+
+    function enterHome() {
+      if (insideHome || insideProfession) return;
+      savedCityState = { x: player.position.x, z: player.position.z, yaw: camYaw, pitch: camPitch };
+      insideHome = true;
+      homeTarget = null;
+      knockdownPhase = 'none';
+      fallTilt = 0;
+      player.rotation.x = 0;
+      if (knockdownToast) knockdownToast.classList.add('hidden');
+      player.position.set(HOME_ORIGIN.x, 0, HOME_ORIGIN.z + 5.1);
+      camYaw = 0;
+      camPitch = -0.04;
+      const exitBtn = document.getElementById('exit-building-btn');
+      if (exitBtn) exitBtn.classList.remove('hidden');
+      const mmWrap = document.getElementById('minimap-panel');
+      if (mmWrap) mmWrap.classList.add('opacity-60');
+      promptEl.classList.add('hidden');
+      touchEnterBtn.classList.add('hidden');
+    }
+
+    function exitHome() {
+      if (!insideHome) return;
+      insideHome = false;
+      homeTarget = null;
+      if (savedCityState) {
+        player.position.set(savedCityState.x, 0, savedCityState.z);
+        camYaw = savedCityState.yaw;
+        camPitch = savedCityState.pitch;
+      } else {
+        player.position.set(HOME_DOOR.x - 1.2, 0, HOME_DOOR.z);
+      }
+      const exitBtn = document.getElementById('exit-building-btn');
+      if (exitBtn) exitBtn.classList.add('hidden');
+      const mmWrap = document.getElementById('minimap-panel');
+      if (mmWrap) mmWrap.classList.remove('opacity-60');
+      promptEl.classList.add('hidden');
+      touchEnterBtn.classList.add('hidden');
+    }
 
     function enterBuilding(prof) {
-      if (insideProfession) return;
+      if (insideProfession || insideHome) return;
       savedCityState = {
         x: player.position.x,
         z: player.position.z,
@@ -2461,6 +3597,7 @@
     }
 
     function exitBuilding() {
+      if (insideHome) { exitHome(); return; }
       if (!insideProfession) return;
       const doneAll = completedSet.size === PROFESSIONS.length;
       if (modalOpen) closeMissionModal();
@@ -2483,28 +3620,77 @@
       }
     }
 
+    function kickSoccerBall() {
+      if (!soccerBall || modalOpen || insideHome || insideProfession || knockdownPhase !== 'none' || goalResetTimer > 0) return false;
+      const dist = Math.hypot(player.position.x - soccerBall.position.x, player.position.z - soccerBall.position.z);
+      if (dist > 2.75) return false;
+      if (matchState !== 'playing') {
+        showInfoToast('⏳ Seyirciler henüz tribüne oturmadı! Maç birazdan başlayacak.', 1500);
+        return true;
+      }
+      const fwdX = -Math.sin(camYaw);
+      const fwdZ = -Math.cos(camYaw);
+      const loft = Math.max(3.8, Math.min(7.2, 4.9 + camPitch * 4.2));
+      const power = 16.5;
+      ballVel.x = fwdX * power;
+      ballVel.z = fwdZ * power;
+      ballVel.y = loft;
+      return true;
+    }
+
     function triggerInteract() {
       if (modalOpen || knockdownPhase !== 'none') return;
-      if (insideProfession) {
+      if (insideHome) {
+        if (homeTarget === 'fridge') {
+          playerHealth = Math.min(MAX_HEALTH, playerHealth + 25);
+          updateHealthUI();
+          showInfoToast('🍎 Buzdolabından atıştırdın! (+25 Can)');
+        } else if (homeTarget === 'bed') {
+          playerHealth = MAX_HEALTH;
+          updateHealthUI();
+          gameHour = 8.0;
+          updateDayNightCycle(gameHour);
+          showInfoToast('😴 İyi uyudun! Sabah oldu (08:00) ve canın doldu.');
+        } else if (homeTarget === 'exit') {
+          exitHome();
+        }
+      } else if (insideProfession) {
         if (interiorTarget === 'npc') {
           openMissionModal(insideProfession);
         } else if (interiorTarget === 'exit') {
           exitBuilding();
         }
+      } else if (nearbyPitchGate) {
+        togglePitchGate();
+      } else if (nearbyHomeDoor) {
+        enterHome();
       } else if (nearbyProfession) {
         enterBuilding(nearbyProfession);
+      } else if (nearbySoccerBall) {
+        kickSoccerBall();
       }
     }
+
+    let thirdPerson = false;
 
     window.addEventListener('keydown', (e) => {
       keys[e.code] = true;
       if (e.code === 'KeyE') {
         triggerInteract();
       }
+      if ((e.code === 'KeyF' || e.code === 'Space') && !modalOpen) {
+        if (kickSoccerBall() && e.code === 'Space') {
+          e.preventDefault();
+        }
+      }
+      if (e.code === 'KeyV' && !modalOpen) {
+        thirdPerson = !thirdPerson;
+        showInfoToast(thirdPerson ? '🎥 3. Şahıs Kamera' : '👁️ 1. Şahıs Kamera', 1400);
+      }
       if (e.code === 'Escape') {
         if (modalOpen) {
           closeMissionModal();
-        } else if (insideProfession) {
+        } else if (insideHome || insideProfession) {
           exitBuilding();
         }
       }
@@ -2516,19 +3702,16 @@
     });
     window.addEventListener('mousemove', (e) => {
       if (modalOpen) return;
-      let dx = 0, dy = 0;
-      if (document.pointerLockElement === renderer.domElement) {
-        dx = e.movementX || 0;
-        dy = e.movementY || 0;
-      } else {
-        if (lastFreeMouseX !== null) dx = e.clientX - lastFreeMouseX;
-        if (lastFreeMouseY !== null) dy = e.clientY - lastFreeMouseY;
-        lastFreeMouseX = e.clientX;
-        lastFreeMouseY = e.clientY;
-      }
-      camYaw -= dx * 0.0045;
-      const maxPitch = Math.PI / 2 - 0.06;
-      camPitch = Math.max(-maxPitch, Math.min(maxPitch, camPitch - dy * 0.004));
+      if (document.pointerLockElement !== renderer.domElement) return;
+      const rawDx = e.movementX || 0;
+      const rawDy = e.movementY || 0;
+      // Chrome/Windows pointer-lock ani sıçrama (spike) hatalarını filtrele
+      if (Math.abs(rawDx) > 120 || Math.abs(rawDy) > 120) return;
+      const dx = Math.max(-55, Math.min(55, rawDx));
+      const dy = Math.max(-55, Math.min(55, rawDy));
+      camYaw -= dx * 0.003;
+      const maxPitch = 1.25;
+      camPitch = Math.max(-maxPitch, Math.min(maxPitch, camPitch - dy * 0.0028));
     });
     document.addEventListener('mouseleave', () => { lastFreeMouseX = null; lastFreeMouseY = null; });
     document.addEventListener('pointerlockchange', updateCursorState);
@@ -2542,11 +3725,16 @@
     });
 
     function checkStaticCollision(nx, nz) {
+      if (insideHome) {
+        if (nx < HOME_ORIGIN.x - 7.3 || nx > HOME_ORIGIN.x + 7.3 || nz < HOME_ORIGIN.z - 6.3 || nz > HOME_ORIGIN.z + 6.25) {
+          return true;
+        }
+        return false;
+      }
       if (insideProfession) {
         if (nx < INTERIOR_ORIGIN.x - 5.2 || nx > INTERIOR_ORIGIN.x + 5.2 || nz < INTERIOR_ORIGIN.z - 5.1 || nz > INTERIOR_ORIGIN.z + 5.15) {
           return true;
         }
-        // Masa çarpışması
         if (nx > INTERIOR_ORIGIN.x - 2.35 && nx < INTERIOR_ORIGIN.x + 2.35 && nz > INTERIOR_ORIGIN.z - 3.1 && nz < INTERIOR_ORIGIN.z - 1.15) {
           return true;
         }
@@ -2561,8 +3749,7 @@
 
     function checkCollision(nx, nz) {
       if (checkStaticCollision(nx, nz)) return true;
-      if (insideProfession) return false;
-      // Arabalarla çarpışma kontrolü (içlerinden geçmeyi engeller)
+      if (insideProfession || insideHome) return false;
       for (const car of cars) {
         const movingAlongX = Math.abs(Math.sin(car.rotation.y)) > 0.5;
         const halfX = movingAlongX ? 2.0 + 0.55 : 1.12 + 0.55;
@@ -2761,9 +3948,15 @@
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
 
+      // Oyun saati & gece/gündüz döngüsü (1 gerçek sn ≈ 1 oyun dakikası)
+      if (typeof gameHour !== 'undefined' && !modalOpen) {
+        gameHour = (gameHour + dt * (1 / 60)) % 24;
+        updateDayNightCycle(gameHour);
+      }
+
       if (knockdownCooldown > 0) knockdownCooldown = Math.max(0, knockdownCooldown - dt);
 
-      if (knockdownPhase !== 'none' && !insideProfession) {
+      if (knockdownPhase !== 'none' && !insideProfession && !insideHome) {
         knockdownTimer += dt;
         const fallDur = 0.42;
         const downDur = 0.85;
@@ -2772,7 +3965,6 @@
         if (knockdownPhase === 'falling') {
           const p = Math.min(1, knockdownTimer / fallDur);
           const ease = 1 - Math.pow(1 - p, 2);
-          // Yoldan tamamen kenara atacak güçlü yan itme
           const pushStep = (1 - p) * 20.0 * dt;
           if (!checkStaticCollision(player.position.x + knockdownVel.x * pushStep, player.position.z)) {
             player.position.x += knockdownVel.x * pushStep;
@@ -2835,7 +4027,7 @@
           const wx = moveX * cos + moveZ * sin;
           const wz = -moveX * sin + moveZ * cos;
 
-          const speed = (insideProfession ? 7.5 : 11.5) * dt;
+          const speed = ((insideProfession || insideHome) ? 7.2 : 11.5) * dt;
           if (!checkCollision(player.position.x + wx * speed, player.position.z)) {
             player.position.x += wx * speed;
           }
@@ -2880,6 +4072,123 @@
         });
       }
 
+      // Kuşların kanat çırparak gökyüzünde süzülmesi
+      if (typeof skyBirds !== 'undefined') {
+        skyBirds.forEach(b => {
+          b.userData.angle += b.userData.speed * dt;
+          const bx = b.userData.cx + Math.cos(b.userData.angle) * b.userData.radius;
+          const bz = b.userData.cz + Math.sin(b.userData.angle) * b.userData.radius;
+          const by = b.userData.baseY + Math.sin(t * 1.4 + b.userData.phase) * 0.9;
+          b.position.set(bx, by, bz);
+          b.rotation.y = -b.userData.angle;
+          const flap = Math.sin(t * b.userData.flapSpeed + b.userData.phase) * 0.58;
+          b.userData.wingL.rotation.z = flap;
+          b.userData.wingR.rotation.z = -flap;
+        });
+      }
+
+      // Yolcu uçağı (her 5–10 dakikada bir şehrin üstünden geçer)
+      if (typeof skyPlane !== 'undefined') {
+        if (planeState.active) {
+          skyPlane.position.x += planeState.dirX * planeState.speed * dt;
+          skyPlane.position.z += planeState.dirZ * planeState.speed * dt;
+          const blink = Math.sin(t * 7) > 0.25;
+          if (planeNavLightL) planeNavLightL.visible = blink;
+          if (planeNavLightR) planeNavLightR.visible = blink;
+          if (Math.hypot(skyPlane.position.x, skyPlane.position.z) > 190) {
+            planeState.active = false;
+            skyPlane.visible = false;
+            planeState.timer = 300 + Math.random() * 300;
+          }
+        } else {
+          planeState.timer -= dt;
+          if (planeState.timer <= 0) {
+            planeState.active = true;
+            const ang = Math.random() * Math.PI * 2;
+            planeState.dirX = Math.cos(ang);
+            planeState.dirZ = Math.sin(ang);
+            const offset = (Math.random() - 0.5) * 32;
+            const startDist = 175;
+            skyPlane.position.set(
+              -planeState.dirX * startDist - planeState.dirZ * offset,
+              54 + Math.random() * 14,
+              -planeState.dirZ * startDist + planeState.dirX * offset
+            );
+            skyPlane.rotation.y = Math.atan2(planeState.dirX, planeState.dirZ);
+            skyPlane.visible = true;
+          }
+        }
+      }
+
+      // Meydan insanları: normalde fıskiyede, halı sahaya girildiğinde yürüyerek tribüne oturur
+      if (typeof plazaPeople !== 'undefined') {
+        let allSeated = true;
+        const walkSpd = 8.5 * dt;
+        plazaPeople.forEach(p => {
+          const ud = p.userData;
+          const ph = ud.phase;
+          if (matchState === 'gathering' || matchState === 'playing') {
+            const seat = ud.bleacherSeat;
+            if (seat) {
+              const dx = seat.x - p.position.x;
+              const dz = seat.z - p.position.z;
+              const d = Math.hypot(dx, dz);
+              if (d > 0.25) {
+                allSeated = false;
+                p.position.x += (dx / d) * Math.min(d, walkSpd);
+                p.position.z += (dz / d) * Math.min(d, walkSpd);
+                p.position.y += (0.12 - p.position.y) * Math.min(1, dt * 6);
+                p.rotation.y = Math.atan2(dx, dz);
+                const sw = Math.sin(t * 10 + ph) * 0.55;
+                ud.armL.rotation.x = sw;
+                ud.armR.rotation.x = -sw;
+                ud.arrivedAtSeat = false;
+              } else {
+                p.position.set(seat.x, seat.y, seat.z);
+                p.rotation.y = 0; // Sahaya (güneye) bak
+                ud.arrivedAtSeat = true;
+                ud.head.rotation.y = Math.sin(t * 1.4 + ph) * 0.2;
+                ud.armL.rotation.x = -0.2 + Math.max(0, Math.sin(t * 3.2 + ph)) * -0.45;
+                ud.armR.rotation.x = -0.2 + Math.max(0, Math.cos(t * 3.0 + ph)) * -0.45;
+              }
+            }
+          } else {
+            const hp = ud.homePos;
+            const dx = hp.x - p.position.x;
+            const dz = hp.z - p.position.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.25) {
+              p.position.x += (dx / d) * Math.min(d, walkSpd);
+              p.position.z += (dz / d) * Math.min(d, walkSpd);
+              p.position.y += (hp.y - p.position.y) * Math.min(1, dt * 6);
+              p.rotation.y = Math.atan2(dx, dz);
+              const sw = Math.sin(t * 10 + ph) * 0.55;
+              ud.armL.rotation.x = sw;
+              ud.armR.rotation.x = -sw;
+            } else {
+              p.position.set(hp.x, hp.y, hp.z);
+              p.rotation.y = ud.homeRot;
+              if (ud.role === 'eat') {
+                const lift = Math.max(0, Math.sin(t * 1.9 + ph));
+                ud.armR.rotation.x = -0.65 - lift * 0.72;
+                ud.head.rotation.x = lift * 0.14;
+              } else if (ud.role === 'chat') {
+                ud.head.rotation.y = Math.sin(t * 1.6 + ph) * 0.22;
+                ud.head.rotation.x = Math.sin(t * 2.8 + ph) * 0.08;
+                ud.armR.rotation.x = -0.35 + Math.sin(t * 2.4 + ph) * 0.28;
+                ud.armL.rotation.x = -0.15 + Math.cos(t * 2.1 + ph) * 0.18;
+              } else {
+                ud.head.rotation.y = Math.sin(t * 0.7 + ph) * 0.25;
+              }
+            }
+          }
+        });
+        if (matchState === 'gathering' && allSeated && plazaPeople.length > 0) {
+          matchState = 'playing';
+          showInfoToast('🔥 Seyirciler tribüne oturdu! Maç BAŞLADI! (Mavi: Sen • Kırmızı: Rakip)', 2800);
+        }
+      }
+
       // İç mekan NPC animasyonu
       if (insideProfession && typeof interiorNpc !== 'undefined') {
         interiorNpc.position.y = Math.sin(t * 2.2) * 0.025;
@@ -2890,7 +4199,7 @@
         }
       }
 
-      // Çevre yolu arabaları (dönen tekerlekler, yumuşak viraj & kenara iten düşme)
+      // Çevre yolu arabaları
       cars.forEach(car => {
         car.userData.progress = (car.userData.progress + car.userData.speed * dt) % 1;
         const pos = getRingRoadPos(car.userData.progress);
@@ -2901,7 +4210,7 @@
           car.userData.wheels.forEach(w => { w.rotation.x += dt * 16; });
         }
 
-        if (!insideProfession && knockdownPhase === 'none' && knockdownCooldown <= 0 && !modalOpen) {
+        if (!insideProfession && !insideHome && knockdownPhase === 'none' && knockdownCooldown <= 0 && !modalOpen) {
           const distToCar = Math.hypot(player.position.x - pos.x, player.position.z - pos.z);
           if (distToCar < 2.55) {
             const dx = player.position.x - pos.x;
@@ -2911,24 +4220,61 @@
         }
       });
 
-      // Tek kamera: Karakterin gözünden (1. şahıs), aşağı bakınca kendi vücudunu görür + tam yukarı/aşağı bakış
+      // Kamera: 1. şahıs (göz hizası) / 3. şahıs (karakter arkası - V tuşu)
       player.visible = true;
+      // Ok tuşları ile kesintisiz 360° kamera dönüşü (fare kilidine ek olarak)
+      if (!modalOpen) {
+        if (keys['ArrowLeft']) camYaw += 2.1 * dt;
+        if (keys['ArrowRight']) camYaw -= 2.1 * dt;
+        if (keys['ArrowUp']) camPitch += 1.45 * dt;
+        if (keys['ArrowDown']) camPitch -= 1.45 * dt;
+      }
+      // Açıları düzgün aralıkta tut (taşma/ani zıplama önlemi)
+      while (camYaw > Math.PI) camYaw -= Math.PI * 2;
+      while (camYaw < -Math.PI) camYaw += Math.PI * 2;
+      const maxPitch = 1.25;
+      camPitch = Math.max(-maxPitch, Math.min(maxPitch, camPitch));
+
       player.rotation.y = camYaw + Math.PI;
+      headGroup.visible = thirdPerson;
       const fwdX = -Math.sin(camYaw);
       const fwdZ = -Math.cos(camYaw);
-      const eyeX = player.position.x + fwdX * 0.16;
-      const eyeY = 2.34 - fallTilt * 1.62 + (knockdownPhase === 'none' ? player.position.y : 0);
-      const eyeZ = player.position.z + fwdZ * 0.16;
-      camera.position.set(eyeX, Math.max(0.55, eyeY), eyeZ);
-      const maxPitch = Math.PI / 2 - 0.06;
       const effectivePitch = Math.max(-maxPitch, Math.min(maxPitch, camPitch + fallTilt * 0.72));
-      const lookDist = 12;
       const cp = Math.cos(effectivePitch);
-      camera.lookAt(
-        eyeX + fwdX * cp * lookDist,
-        Math.max(0.55, eyeY) + Math.sin(effectivePitch) * lookDist,
-        eyeZ + fwdZ * cp * lookDist
-      );
+
+      if (!thirdPerson) {
+        const eyeX = player.position.x + fwdX * 0.16;
+        const eyeY = 2.34 - fallTilt * 1.62 + (knockdownPhase === 'none' ? player.position.y : 0);
+        const eyeZ = player.position.z + fwdZ * 0.16;
+        camera.position.set(eyeX, Math.max(0.55, eyeY), eyeZ);
+        const lookDist = 12;
+        camera.lookAt(
+          eyeX + fwdX * cp * lookDist,
+          Math.max(0.55, eyeY) + Math.sin(effectivePitch) * lookDist,
+          eyeZ + fwdZ * cp * lookDist
+        );
+      } else {
+        const baseY = 1.9 + (knockdownPhase === 'none' ? player.position.y : -fallTilt * 1.0);
+        const camDist = (insideHome || insideProfession) ? 3.85 : 6.2;
+        const tpPitch = Math.max(-0.55, Math.min(0.65, effectivePitch));
+        const tpc = Math.cos(tpPitch);
+        let camX = player.position.x - fwdX * tpc * camDist;
+        let camY = baseY + 1.05 - Math.sin(tpPitch) * camDist * 0.72;
+        let camZ = player.position.z - fwdZ * tpc * camDist;
+        if (insideHome) {
+          camX = Math.max(HOME_ORIGIN.x - 7.3, Math.min(HOME_ORIGIN.x + 7.3, camX));
+          camZ = Math.max(HOME_ORIGIN.z - 6.3, Math.min(HOME_ORIGIN.z + 6.3, camZ));
+          camY = Math.max(1.0, Math.min(4.15, camY));
+        } else if (insideProfession) {
+          camX = Math.max(INTERIOR_ORIGIN.x - 6.5, Math.min(INTERIOR_ORIGIN.x + 6.5, camX));
+          camZ = Math.max(INTERIOR_ORIGIN.z - 5.5, Math.min(INTERIOR_ORIGIN.z + 5.5, camZ));
+          camY = Math.max(1.0, Math.min(4.15, camY));
+        } else {
+          camY = Math.max(1.05, camY);
+        }
+        camera.position.set(camX, camY, camZ);
+        camera.lookAt(player.position.x, Math.max(0.85, baseY - 0.1), player.position.z);
+      }
 
       // Elmas işaretçiler
       beacons.forEach(b => {
@@ -2936,17 +4282,48 @@
         b.position.y = b.userData.baseY + Math.sin(t * 2.5 + b.userData.phase) * 0.35;
       });
 
-      // Etkileşim kontrolü: Bina içi vs Şehir dışı
-      if (insideProfession) {
+      // Etkileşim kontrolü: Meslek binası içi vs Evimiz (2+1) içi vs Şehir dışı
+      if (insideHome) {
         nearbyProfession = null;
+        nearbyHomeDoor = false;
+        interiorTarget = null;
+        homeTarget = null;
+        const dFridge = Math.hypot(player.position.x - (HOME_ORIGIN.x + 6.4), player.position.z - (HOME_ORIGIN.z + 0.6));
+        const dBed = Math.hypot(player.position.x - (HOME_ORIGIN.x - 4.2), player.position.z - (HOME_ORIGIN.z - 3.9));
+        const dExit = Math.hypot(player.position.x - HOME_ORIGIN.x, player.position.z - (HOME_ORIGIN.z + 5.9));
+        if (dFridge < 2.8) homeTarget = 'fridge';
+        else if (dBed < 3.1) homeTarget = 'bed';
+        else if (dExit < 2.6) homeTarget = 'exit';
+
+        if (homeTarget && !modalOpen) {
+          promptEl.classList.remove('hidden');
+          touchEnterBtn.classList.remove('hidden');
+          if (homeTarget === 'fridge') {
+            promptTitle.textContent = 'Buzdolabı';
+            promptSubtitle.textContent = "Tıkla veya E'ye Bas — Yemek Ye (+25 Can)";
+            touchEnterBtn.textContent = 'E • Ye';
+          } else if (homeTarget === 'bed') {
+            promptTitle.textContent = 'Yatağım';
+            promptSubtitle.textContent = "Tıkla veya E'ye Bas — Uyu (Sabah & Full Can)";
+            touchEnterBtn.textContent = 'E • Uyu';
+          } else {
+            promptTitle.textContent = 'Çıkış Kapısı';
+            promptSubtitle.textContent = "Tıkla veya E'ye Bas — Şehre Çık";
+            touchEnterBtn.textContent = 'E • Çık';
+          }
+        } else {
+          promptEl.classList.add('hidden');
+          touchEnterBtn.classList.add('hidden');
+        }
+      } else if (insideProfession) {
+        nearbyProfession = null;
+        nearbyHomeDoor = false;
+        homeTarget = null;
         interiorTarget = null;
         const distNpc = Math.hypot(player.position.x - INTERIOR_ORIGIN.x, player.position.z - (INTERIOR_ORIGIN.z - 2.6));
         const distExit = Math.hypot(player.position.x - INTERIOR_ORIGIN.x, player.position.z - (INTERIOR_ORIGIN.z + 5.1));
-        if (distNpc < 4.0) {
-          interiorTarget = 'npc';
-        } else if (distExit < 2.6) {
-          interiorTarget = 'exit';
-        }
+        if (distNpc < 4.0) interiorTarget = 'npc';
+        else if (distExit < 2.6) interiorTarget = 'exit';
 
         if (interiorTarget && !modalOpen) {
           promptEl.classList.remove('hidden');
@@ -2965,8 +4342,318 @@
           touchEnterBtn.classList.add('hidden');
         }
       } else {
+        // Halı saha kapısı yumuşak açılıp kapanma animasyonu
+        const targetGateRot = pitchGateOpen ? Math.PI * 0.52 : 0;
+        pitchGatePivot.rotation.y += (targetGateRot - pitchGatePivot.rotation.y) * Math.min(1, dt * 8);
+
+        // Futbol topu fiziği: alt-adımlı (sub-step) sürme, yerçekimi, kale direği/file & tel çarpışması ve gol kontrolü
+        if (soccerBall) {
+          const bp = soccerBall.position;
+          const R = PITCH_CFG.ballR;
+          const fx = PITCH_CFG.fx, fz = PITCH_CFG.fz;
+          const groundY = PITCH_CFG.turfY + R;
+          const fMinX = PITCH_CFG.sx1 + R, fMaxX = PITCH_CFG.sx2 - R;
+          const fMinZ = PITCH_CFG.sz1 + R, fMaxZ = PITCH_CFG.sz2 - R;
+          const maxBallY = PITCH_CFG.fh - R;
+          const halfG = PITCH_CFG.gW / 2;
+          const goalLineOffset = PITCH_CFG.fd / 2 - 0.55;
+          const postR = 0.08;
+          const topBarY = PITCH_CFG.turfY + PITCH_CFG.gH;
+
+          // Sahaya giriş / çıkış ve maç durumu yönetimi
+          const isPlayerInPitch =
+            player.position.x > PITCH_CFG.sx1 &&
+            player.position.x < PITCH_CFG.sx2 &&
+            player.position.z > PITCH_CFG.sz1 &&
+            player.position.z < PITCH_CFG.sz2;
+
+          if (!wasInsidePitch && isPlayerInPitch) {
+            matchState = 'gathering';
+            redNpcKickCd = 0;
+            resetBallToCenter();
+            plazaPeople.forEach((p, idx) => {
+              p.userData.arrivedAtSeat = false;
+              p.userData.bleacherSeat = BLEACHER_SEATS[idx % BLEACHER_SEATS.length];
+            });
+            showInfoToast('📣 Seyirciler tribüne geliyor! Tam oturunca maç başlayacak (Mavi: Sen • Kırmızı: Rakip)', 3200);
+          }
+
+          if (wasInsidePitch && !isPlayerInPitch) {
+            matchState = 'idle';
+            scoreNorth = 0;
+            scoreSouth = 0;
+            updatePitchScoreboard();
+            resetBallToCenter();
+            if (redNpc) {
+              redNpc.position.set(fx, PITCH_CFG.turfY, fz - 5.2);
+              redNpc.rotation.y = 0;
+            }
+            plazaPeople.forEach(p => {
+              p.userData.arrivedAtSeat = false;
+            });
+            showInfoToast('⚽ Sahadan çıktın: Skor sıfırlandı, seyirciler meydana dönüyor.', 2400);
+          }
+          wasInsidePitch = isPlayerInPitch;
+
+          // Yarı alan kuralı: Mavi oyuncu (sen) güney yarı alanda kalır (doğu kapıdan çıkış serbest)
+          if (isPlayerInPitch && player.position.x < PITCH_CFG.sx2 - 0.45) {
+            if (player.position.z < fz + 0.38) {
+              player.position.z = fz + 0.38;
+            }
+          }
+
+          // Maç başlamadan top santrada sabit bekler
+          if (matchState !== 'playing') {
+            bp.set(fx, groundY, fz);
+            ballVel.x = 0;
+            ballVel.y = 0;
+            ballVel.z = 0;
+            if (redNpc) {
+              redNpc.position.set(fx, PITCH_CFG.turfY, fz - 5.2);
+              redNpc.rotation.y = 0;
+              redNpcAnim.legL.rotation.x *= 0.8;
+              redNpcAnim.legR.rotation.x *= 0.8;
+              redNpcAnim.armL.rotation.x *= 0.8;
+              redNpcAnim.armR.rotation.x *= 0.8;
+            }
+          }
+
+          // Kırmızı üstlü rakip NPC yapay zekası (kendi yarı alanında oynar ve şut çeker)
+          if (redNpc && matchState === 'playing' && goalResetTimer <= 0) {
+            redNpcKickCd = Math.max(0, redNpcKickCd - dt);
+            const ballInRedHalf = bp.z <= fz + 0.25;
+            const targetX = ballInRedHalf
+              ? Math.max(PITCH_CFG.sx1 + 0.9, Math.min(PITCH_CFG.sx2 - 0.9, bp.x))
+              : Math.max(fx - 3.6, Math.min(fx + 3.6, bp.x));
+            const targetZ = ballInRedHalf
+              ? Math.max(PITCH_CFG.sz1 + 1.0, Math.min(fz - 0.55, bp.z - 0.45))
+              : fz - 5.2;
+            const dxN = targetX - redNpc.position.x;
+            const dzN = targetZ - redNpc.position.z;
+            const distN = Math.hypot(dxN, dzN);
+            if (distN > 0.22) {
+              const spd = Math.min(distN, 6.8 * dt);
+              redNpc.position.x += (dxN / distN) * spd;
+              redNpc.position.z += (dzN / distN) * spd;
+              redNpc.position.z = Math.min(fz - 0.48, Math.max(PITCH_CFG.sz1 + 0.95, redNpc.position.z));
+              redNpc.rotation.y = Math.atan2(dxN, dzN);
+              const sw = Math.sin(t * 10.5) * 0.5;
+              redNpcAnim.legL.rotation.x = sw;
+              redNpcAnim.legR.rotation.x = -sw;
+              redNpcAnim.armL.rotation.x = -sw * 0.7;
+              redNpcAnim.armR.rotation.x = sw * 0.7;
+            } else {
+              redNpcAnim.legL.rotation.x *= 0.8;
+              redNpcAnim.legR.rotation.x *= 0.8;
+              redNpcAnim.armL.rotation.x *= 0.8;
+              redNpcAnim.armR.rotation.x *= 0.8;
+            }
+
+            // Topa yaklaşınca Mavi kaleye (Güney) doğru şut çek
+            const dBallNpc = Math.hypot(bp.x - redNpc.position.x, bp.z - redNpc.position.z);
+            if (dBallNpc < 1.42 && bp.z <= fz + 0.35 && redNpcKickCd <= 0 && bp.y < PITCH_CFG.turfY + 1.2) {
+              const aimX = fx + (Math.random() - 0.5) * 3.1;
+              const aimZ = fz + PITCH_CFG.fd / 2 - 0.5;
+              const sx = aimX - bp.x;
+              const sz = aimZ - bp.z;
+              const sLen = Math.hypot(sx, sz) || 1;
+              const pwr = 13.5 + Math.random() * 2.8;
+              ballVel.x = (sx / sLen) * pwr;
+              ballVel.z = (sz / sLen) * pwr;
+              ballVel.y = 2.6 + Math.random() * 1.4;
+              redNpcKickCd = 1.25;
+              redNpc.rotation.y = Math.atan2(sx, sz);
+            }
+          }
+
+          // Topu sürme (oyuncu topa yaklaştığında ayağının önünde yuvarlanır)
+          if (matchState === 'playing' && !modalOpen && knockdownPhase === 'none' && goalResetTimer <= 0) {
+            const dxB = bp.x - player.position.x;
+            const dzB = bp.z - player.position.z;
+            const distB = Math.hypot(dxB, dzB);
+            if (distB < 1.18 && distB > 0.001 && bp.y < PITCH_CFG.turfY + 0.95) {
+              const nx = dxB / distB;
+              const nz = dzB / distB;
+              const pushStr = Math.max(2.6, (1.18 - distB) * 14.0);
+              ballVel.x = ballVel.x * 0.35 + nx * pushStr;
+              ballVel.z = ballVel.z * 0.35 + nz * pushStr;
+              if (ballVel.y < 0.8 && bp.y <= groundY + 0.05) {
+                ballVel.y = 0.7;
+              }
+              bp.x = player.position.x + nx * 1.18;
+              bp.z = player.position.z + nz * 1.18;
+            }
+          }
+
+          // Hızlı şutlarda tel veya direkten geçmemesi için 4 alt-adım (sub-step)
+          const subSteps = 4;
+          const sdt = dt / subSteps;
+
+          for (let step = 0; step < subSteps; step++) {
+            ballVel.y -= 18.5 * sdt;
+            bp.x += ballVel.x * sdt;
+            bp.y += ballVel.y * sdt;
+            bp.z += ballVel.z * sdt;
+
+            // Zemin sekmesi & çim sürtünmesi
+            if (bp.y < groundY) {
+              bp.y = groundY;
+              if (ballVel.y < -1.1) {
+                ballVel.y = -ballVel.y * (goalResetTimer > 0 ? 0.3 : 0.52);
+              } else {
+                ballVel.y = 0;
+              }
+              const turfDrag = Math.pow(goalResetTimer > 0 ? 0.08 : 0.24, sdt);
+              ballVel.x *= turfDrag;
+              ballVel.z *= turfDrag;
+            } else {
+              const airDrag = Math.pow(0.86, sdt);
+              ballVel.x *= airDrag;
+              ballVel.z *= airDrag;
+            }
+
+            // Üst görünmez file tavanı (top yüksekten kaçmasın)
+            if (bp.y > maxBallY) {
+              bp.y = maxBallY;
+              if (ballVel.y > 0) ballVel.y = -ballVel.y * 0.45;
+            }
+
+            // Kale direkleri (4 dikey direk) ve üst direkler (2 yatay) çarpışması
+            const hitDist = R + postR;
+            [-1, 1].forEach(side => {
+              const gz = fz + side * goalLineOffset;
+              // Sol ve sağ dikey direkler
+              if (bp.y < topBarY + R) {
+                [-halfG, halfG].forEach(gxOff => {
+                  const px = fx + gxOff;
+                  const dx = bp.x - px;
+                  const dz = bp.z - gz;
+                  const d = Math.hypot(dx, dz);
+                  if (d < hitDist && d > 0.0001) {
+                    const nx = dx / d, nz = dz / d;
+                    bp.x = px + nx * hitDist;
+                    bp.z = gz + nz * hitDist;
+                    const vn = ballVel.x * nx + ballVel.z * nz;
+                    if (vn < 0) {
+                      ballVel.x -= 1.72 * vn * nx;
+                      ballVel.z -= 1.72 * vn * nz;
+                    }
+                  }
+                });
+              }
+              // Üst yatay direk (crossbar)
+              if (Math.abs(bp.x - fx) <= halfG + R * 0.4) {
+                const dy = bp.y - topBarY;
+                const dz = bp.z - gz;
+                const d = Math.hypot(dy, dz);
+                if (d < hitDist && d > 0.0001) {
+                  const ny = dy / d, nz = dz / d;
+                  bp.y = topBarY + ny * hitDist;
+                  bp.z = gz + nz * hitDist;
+                  const vn = ballVel.y * ny + ballVel.z * nz;
+                  if (vn < 0) {
+                    ballVel.y -= 1.72 * vn * ny;
+                    ballVel.z -= 1.72 * vn * nz;
+                  }
+                }
+              }
+
+              // Kale fileleri (yan, arka ve üst fileler — top fileden dışarı çıkmasın)
+              const backZ = gz + side * PITCH_CFG.gD;
+              const minGZ = Math.min(gz, backZ);
+              const maxGZ = Math.max(gz, backZ);
+              if (bp.z > minGZ - R && bp.z < maxGZ + R && bp.y < topBarY + R) {
+                // Top kale ağzının dışından yan/arka fileye çarpıyorsa geri sek
+                const insideNetZ = side === -1 ? (bp.z < gz - R * 0.15) : (bp.z > gz + R * 0.15);
+                if (insideNetZ && Math.abs(bp.x - fx) < halfG + R * 1.6) {
+                  // İçerideki arka file
+                  if (side === -1 && bp.z < backZ + R) {
+                    bp.z = backZ + R;
+                    if (ballVel.z < 0) ballVel.z = -ballVel.z * 0.25;
+                  }
+                  if (side === 1 && bp.z > backZ - R) {
+                    bp.z = backZ - R;
+                    if (ballVel.z > 0) ballVel.z = -ballVel.z * 0.25;
+                  }
+                  // İçerideki sol/sağ fileler
+                  if (bp.x < fx - halfG + R) {
+                    bp.x = fx - halfG + R;
+                    if (ballVel.x < 0) ballVel.x = -ballVel.x * 0.35;
+                  }
+                  if (bp.x > fx + halfG - R) {
+                    bp.x = fx + halfG - R;
+                    if (ballVel.x > 0) ballVel.x = -ballVel.x * 0.35;
+                  }
+                  // Üst file
+                  if (bp.y > topBarY - R) {
+                    bp.y = topBarY - R;
+                    if (ballVel.y > 0) ballVel.y = -ballVel.y * 0.3;
+                  }
+                }
+              }
+            });
+
+            // 4 taraf halı saha tel örgü sıkı sınırı (top asla dışarı kaçamasın)
+            if (bp.x < fMinX) {
+              bp.x = fMinX;
+              if (ballVel.x < 0) ballVel.x = -ballVel.x * 0.62;
+            }
+            if (bp.x > fMaxX) {
+              bp.x = fMaxX;
+              if (ballVel.x > 0) ballVel.x = -ballVel.x * 0.62;
+            }
+            if (bp.z < fMinZ) {
+              bp.z = fMinZ;
+              if (ballVel.z < 0) ballVel.z = -ballVel.z * 0.62;
+            }
+            if (bp.z > fMaxZ) {
+              bp.z = fMaxZ;
+              if (ballVel.z > 0) ballVel.z = -ballVel.z * 0.62;
+            }
+          }
+
+          // Çok küçük hızları sıfırla
+          if (Math.abs(ballVel.x) < 0.04 && Math.abs(ballVel.z) < 0.04 && bp.y <= groundY + 0.02) {
+            ballVel.x = 0;
+            ballVel.z = 0;
+          }
+
+          // Topun yuvarlanma dönüşü
+          soccerBall.rotation.z -= (ballVel.x * dt) / R;
+          soccerBall.rotation.x += (ballVel.z * dt) / R;
+
+          // Gol kontrolü ve santraya dönüş
+          if (goalResetTimer > 0) {
+            goalResetTimer -= dt;
+            if (goalResetTimer <= 0) {
+              resetBallToCenter();
+            }
+          } else {
+            const inGoalX = Math.abs(bp.x - fx) < halfG - 0.06;
+            const goalLineN = fz - goalLineOffset;
+            const goalLineS = fz + goalLineOffset;
+            const isBelowCrossbar = bp.y < topBarY - 0.04;
+
+            if (inGoalX && isBelowCrossbar && bp.z < goalLineN) {
+              scoreSouth++;
+              updatePitchScoreboard();
+              goalResetTimer = 1.6;
+              showInfoToast(`🔵 GOOOL! Mavi Takım (Sen!) • Skor: ${scoreNorth} - ${scoreSouth} • Santraya dönüyor...`, 2600);
+            } else if (inGoalX && isBelowCrossbar && bp.z > goalLineS) {
+              scoreNorth++;
+              updatePitchScoreboard();
+              goalResetTimer = 1.6;
+              showInfoToast(`🔴 GOOOL! Kırmızı Takım! • Skor: ${scoreNorth} - ${scoreSouth} • Santraya dönüyor...`, 2600);
+            }
+          }
+        }
+
         interiorTarget = null;
+        homeTarget = null;
         nearbyProfession = null;
+        nearbyHomeDoor = false;
+        nearbyPitchGate = false;
+        nearbySoccerBall = false;
         let minDist = 4.4;
         for (const prof of PROFESSIONS) {
           const dist = Math.hypot(player.position.x - prof.doorPos.x, player.position.z - prof.doorPos.z);
@@ -2975,22 +4662,55 @@
             nearbyProfession = prof;
           }
         }
+        const distHome = Math.hypot(player.position.x - HOME_DOOR.x, player.position.z - HOME_DOOR.z);
+        if (distHome < 4.2 && distHome < minDist) {
+          nearbyProfession = null;
+          nearbyHomeDoor = true;
+          minDist = distHome;
+        }
+        const distGate = Math.hypot(player.position.x - PITCH_CFG.sx2, player.position.z - PITCH_CFG.fz);
+        if (distGate < 3.6 && distGate < minDist) {
+          nearbyProfession = null;
+          nearbyHomeDoor = false;
+          nearbyPitchGate = true;
+        }
+        if (soccerBall && Math.hypot(player.position.x - soccerBall.position.x, player.position.z - soccerBall.position.z) < 2.6) {
+          nearbySoccerBall = true;
+        }
 
-        if (nearbyProfession && !modalOpen) {
+        if (nearbyPitchGate && !modalOpen) {
+          promptEl.classList.remove('hidden');
+          promptTitle.textContent = '⚽ Halı Saha Kapısı';
+          promptSubtitle.textContent = pitchGateOpen ? "Tıkla veya E'ye Bas — Kapıyı Kapat" : "Tıkla veya E'ye Bas — Kapıyı Aç";
+          touchEnterBtn.classList.remove('hidden');
+          touchEnterBtn.textContent = pitchGateOpen ? 'E • Kapat' : 'E • Aç';
+        } else if (nearbyHomeDoor && !modalOpen) {
+          promptEl.classList.remove('hidden');
+          promptTitle.textContent = '🏠 Evim (2+1)';
+          promptSubtitle.textContent = "Tıkla veya E'ye Bas — Eve Gir";
+          touchEnterBtn.classList.remove('hidden');
+          touchEnterBtn.textContent = 'E • Eve Gir';
+        } else if (nearbyProfession && !modalOpen) {
           promptEl.classList.remove('hidden');
           promptTitle.textContent = nearbyProfession.name;
           promptSubtitle.textContent = "Tıkla veya E'ye Bas — İçeri Gir";
           touchEnterBtn.classList.remove('hidden');
           touchEnterBtn.textContent = 'E • Gir';
+        } else if (nearbySoccerBall && !modalOpen) {
+          promptEl.classList.remove('hidden');
+          promptTitle.textContent = `⚽ Top (Skor ${scoreNorth}-${scoreSouth})`;
+          promptSubtitle.textContent = "F veya Space: Şut Çek • Yaklaşıp Sür";
+          touchEnterBtn.classList.remove('hidden');
+          touchEnterBtn.textContent = 'F • Şut';
         } else {
           promptEl.classList.add('hidden');
           touchEnterBtn.classList.add('hidden');
         }
       }
 
-      // Mini harita oyuncu konumu (bina içindeyken bulunduğu binada sabit)
-      const mapRefX = insideProfession ? insideProfession.doorPos.x : player.position.x;
-      const mapRefZ = insideProfession ? insideProfession.doorPos.z : player.position.z;
+      // Mini harita oyuncu konumu
+      const mapRefX = insideHome ? HOME_DOOR.x : (insideProfession ? insideProfession.doorPos.x : player.position.x);
+      const mapRefZ = insideHome ? HOME_DOOR.z : (insideProfession ? insideProfession.doorPos.z : player.position.z);
       const mapPctX = ((mapRefX + cityHalf) / (cityHalf * 2)) * 100;
       const mapPctZ = ((mapRefZ + cityHalf) / (cityHalf * 2)) * 100;
       mmPlayer.style.left = `${Math.max(3, Math.min(97, mapPctX))}%`;
